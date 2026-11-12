@@ -89,6 +89,15 @@ function formatToolBadge(t: any): string {
     const u = t.args?.url || '';
     return `• [fetch_web] -> ${u} (Conteúdo textual extraído da web)`;
   }
+  if (toolName === 'browser') {
+    return `• [browser] -> ${t.args?.url || ''} (${t.args?.action === 'dom' ? 'DOM renderizado' : 'Screenshot analisado'})`;
+  }
+  if (toolName === 'view_image') {
+    return `• [view_image] -> ${t.args?.filePath || ''} (Imagem analisada)`;
+  }
+  if (toolName === 'command_status') {
+    return `• [command_status] -> ${t.args?.id || 'todos'} (${t.args?.action === 'kill' ? 'Processo encerrado' : 'Saída do processo'})`;
+  }
   if (toolName === 'attach_image') {
     return `• [visão multimodal] -> ${t.args?.name || 'imagem'} (Carregada no pipeline de visão)`;
   }

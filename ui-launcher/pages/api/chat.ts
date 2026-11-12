@@ -77,8 +77,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const isStreaming = stream === true || req.headers.accept?.includes('text/event-stream');
   let isAborted = false;
-  req.on('close', () => {
-    isAborted = true;
+  res.on('close', () => {
+    if (!res.writableEnded) isAborted = true;
   });
 
   if (isStreaming) {
@@ -160,7 +160,10 @@ FERRAMENTAS NATIVAS DISPONÍVEIS:
 - \`search_code\`: Busca textual/grep instantânea em múltiplos arquivos do repositório. Use para localizar funções, variáveis ou erros.
 - \`find_files\`: Busca arquivos por nome ou padrão glob (ex: *.tsx, *agent*).
 - \`list_dir\`: Lista o conteúdo de diretórios.
-- \`run_command\`: Executa comandos PowerShell reais (ex: git, npm, node).
+- \`run_command\`: Executa comandos PowerShell reais (ex: git, npm, node). Para servidores de dev, watchers ou builds longos use \`background: true\` (retorna um id) e acompanhe com \`command_status\`. Comandos destrutivos irreversíveis (formatar disco, apagar raiz de drive, git push --force) são bloqueados: nesse caso explique ao usuário em vez de contornar.
+- \`command_status\`: Lê a saída de um processo em background (id), lista todos (sem id) ou encerra (action: "kill"). Sempre encerre servidores que você iniciou só para testar.
+- \`browser\`: Abre uma URL num navegador headless real. action "screenshot" (padrão) tira print e anexa a imagem para você VER o resultado; action "dom" devolve o texto renderizado após JavaScript (use em SPAs/localhost onde fetch_web vem vazio). Fluxo de verificação de UI: run_command(background) → browser(screenshot) → analisar → corrigir.
+- \`view_image\`: Anexa uma imagem do disco (png/jpg/webp) para você analisar visualmente (sprites, assets gerados, prints).
 - \`web_search\`: Pesquisa na web em tempo real por documentação técnica, pacotes, bibliotecas e soluções de programação.
 - \`fetch_web\`: Acessa uma URL web (HTTP/HTTPS) e extrai o conteúdo textual de documentação ou páginas.
 - \`graphify\`: Consulta a base de conhecimento do AST e grafo de dependências do código (action: "query", query: "...").
@@ -554,6 +557,8 @@ Finalize convidando o usuário a dar o OK para você iniciar a execução.`;
     // Memória de trabalho: acumula TODOS os passos (não só o último turno), senão o modelo esquece o que já leu/editou
     const scratchpad: string[] = [];
     const SCRATCHPAD_MAX_CHARS = 30000;
+    // Imagens que o próprio agente pediu para ver (browser screenshot / view_image); separadas dos anexos do usuário
+    const viewedImages: string[] = [];
     const buildPrompt = (instruction: string) => {
       let steps = scratchpad.join('\n\n');
       if (steps.length > SCRATCHPAD_MAX_CHARS) {
@@ -568,7 +573,7 @@ Finalize convidando o usuário a dar o OK para você iniciar a execução.`;
         ? "Você é o agente Jules na nuvem, conectado remotamente ao GitHub. Como você não possui acesso ao disco local, execute apenas operações git remotas. Seja extremamente eficiente."
         : systemPrompt,
       history: previousHistory,
-      images: extractedImages,
+      images: [...extractedImages, ...viewedImages],
       uncensored: toggles?.uncensoredMode === true || hasUncensoredIntent,
       forceAgy: toggles?.forceAgy,
       promptImprover: toggles?.promptImprover !== false,
@@ -601,6 +606,7 @@ Finalize convidando o usuário a dar o OK para você iniciar a execução.`;
         if (isAborted) break;
         if (tools[tc.tool]) {
           emitEvent('tool_start', { tool: tc.tool, args: tc.args, turn: turn + 1 });
+          console.log(`[ReAct turno ${turn + 1}] ${tc.tool} ${JSON.stringify(tc.args).slice(0, 160)}`);
           try {
             if (tc.tool === 'generate_image') {
               if (toggles?.uncensoredMode || hasUncensoredIntent) {
@@ -612,10 +618,22 @@ Finalize convidando o usuário a dar o OK para você iniciar a execução.`;
               }
             }
             const r = await tools[tc.tool](tc.args);
+            // Ferramentas visuais devolvem [IMAGE_PATH:...]: anexa a imagem real para o modelo enxergar no próximo turno
+            if (typeof r === 'string') {
+              const fs = await dynamicImport('node:fs');
+              for (const m of Array.from(r.matchAll(/\[IMAGE_PATH:(.+?)\]/g))) {
+                try {
+                  const ext = (m[1].split('.').pop() || 'png').toLowerCase().replace('jpg', 'jpeg');
+                  viewedImages.push(`data:image/${ext};base64,${fs.readFileSync(m[1]).toString('base64')}`);
+                } catch {}
+              }
+              if (viewedImages.length > 3) viewedImages.splice(0, viewedImages.length - 3);
+            }
             emitEvent('tool_end', { tool: tc.tool, args: tc.args, result: r, turn: turn + 1 });
             turnResults.push({ tool: tc.tool, args: tc.args, result: r });
             allToolResults.push({ tool: tc.tool, args: tc.args, result: r });
           } catch (err: any) {
+            console.log(`[ReAct tool_err] ${tc.tool}: ${err.message}`);
             emitEvent('tool_end', { tool: tc.tool, args: tc.args, error: err.message, turn: turn + 1 });
             turnResults.push({ tool: tc.tool, args: tc.args, error: err.message });
             allToolResults.push({ tool: tc.tool, args: tc.args, error: err.message });

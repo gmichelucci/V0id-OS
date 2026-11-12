@@ -1,7 +1,10 @@
 // V0id CLI - Core Deterministic Local Tools Engine
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync, execFileSync } from 'node:child_process';
+import { execSync, execFileSync, execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+const execFileAsync = promisify(execFile);
+import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { flowBridge } from '../flow-bridge/flow_client.js';
 
@@ -63,6 +66,50 @@ export function resolveV0idPath(rawPath, customProjectRoot) {
 }
 
 export const snapshotRegistry = new Map();
+
+// Processos em background ficam no globalThis: chat.ts reimporta este módulo (?t=) a cada request
+const bgProcs = (globalThis.__v0idBgProcs ??= new Map());
+
+// shortcut: denylist por regex, não é sandbox — bloqueia só o catastrófico/irreversível; ampliar se surgirem novos casos
+export const DANGEROUS_CMD = new RegExp([
+  String.raw`\bformat\s+[a-z]:`,
+  String.raw`\b(diskpart|clear-disk|initialize-disk|format-volume|shutdown|restart-computer|stop-computer|bcdedit)\b`,
+  String.raw`\bvssadmin\s+delete\b`,
+  String.raw`\breg\s+delete\s+hklm`,
+  String.raw`\brm\s+-rf?\s+[\/~](\s|$)`,
+  String.raw`\b(remove-item|rm|del|rd|rmdir|erase)\b[^|;&]*\s["']?[a-z]:\\?\*?["']?(\s|$)`,
+  String.raw`\bgit\s+push\b[^|;&]*\s(--force|-f)\b`
+].join('|'), 'i');
+
+export function htmlToText(html) {
+  return String(html)
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const capChars = (s, n = 12000) => s.length > n ? `${s.slice(0, n)} ... [cortado: ${s.length} caracteres no total]` : s;
+
+const BROWSER_PATHS = [
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'
+];
+
+function v0idRootDir() {
+  return process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
+}
+
+function killTree(pid) {
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(-pid, 'SIGTERM');
+  } catch {}
+}
 
 export function createSnapshot(filePath) {
   try {
@@ -551,9 +598,35 @@ export const tools = {
   run_command: (args = {}) => {
     const command = args.command || args.cmd;
     if (!command) throw new Error('run_command: parâmetro command ausente.');
+    if (DANGEROUS_CMD.test(command)) {
+      throw new Error(`BLOQUEADO pelo guarda de segurança (comando destrutivo/irreversível): "${command}". Não tente contornar. Explique ao usuário o que pretende fazer; se ele quiser, ele executa manualmente no Terminal Integrado.`);
+    }
     const root = getActiveProjectRoot(args.projectRoot);
     const cwd = args.cwd ? resolveV0idPath(args.cwd, root) : root;
     const isWindows = process.platform === 'win32';
+
+    // Modo background: servidores de dev, watchers, builds longos. Retorna um id para command_status.
+    if (args.background === true || args.background === 'true') {
+      const id = `bg_${Date.now().toString(36)}`;
+      const proc = isWindows
+        ? spawn('powershell.exe', ['-NoProfile', '-Command', command], { cwd, windowsHide: true })
+        : spawn('/bin/sh', ['-c', command], { cwd, detached: true });
+      const entry = { id, command, cwd, pid: proc.pid, log: [], exitCode: null, startedAt: Date.now() };
+      const push = (d) => {
+        entry.log.push(...String(d).split(/\r?\n/).filter(l => l.trim()));
+        if (entry.log.length > 400) entry.log.splice(0, entry.log.length - 400);
+      };
+      proc.stdout.on('data', push);
+      proc.stderr.on('data', push);
+      proc.on('exit', (code) => { entry.exitCode = code ?? -1; });
+      proc.on('error', (e) => { push(`ERRO: ${e.message}`); entry.exitCode = -1; });
+      bgProcs.set(id, entry);
+      const waitMs = Math.min(Number(args.waitMs) || 4000, 30000);
+      return new Promise(resolve => setTimeout(() => resolve(
+        `Processo em background: id=${id} pid=${entry.pid} ${entry.exitCode === null ? 'RODANDO' : `ENCERRADO (código ${entry.exitCode})`}\nÚltimas linhas:\n${entry.log.slice(-30).join('\n') || '(sem saída ainda)'}\n\nUse command_status({id:"${id}"}) para ver mais saída, ou action:"kill" para encerrar.`
+      ), waitMs));
+    }
+
     try {
       const raw = execSync(command, {
         cwd,
@@ -580,7 +653,7 @@ export const tools = {
       }
       if (action === 'query') {
         const q = query || 'arquitetura geral';
-        const out = execSync(`graphify query "${q.replace(/"/g, '\\"')}"`, { cwd, encoding: 'utf8', timeout: 30000 });
+        const out = execFileSync('graphify', ['query', q], { cwd, encoding: 'utf8', timeout: 30000 }); // sem shell: query não injeta comandos
         return compressOutput(out, 40);
       }
       if (action === 'stats') {
@@ -626,16 +699,66 @@ export const tools = {
         signal: AbortSignal.timeout(15000)
       });
       const text = await res.text();
-      const clean = text
-        .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-        .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      // HTML vira uma linha só, então corta por caracteres (compressOutput corta por linhas e não teria efeito)
-      return clean.length > 12000 ? `${clean.slice(0, 12000)} ... [cortado: ${clean.length} caracteres no total]` : clean;
+      return capChars(htmlToText(text));
     } catch (err) {
       return `Falha ao carregar [${rawUrl}]: ${err.message}`;
     }
+  },
+
+  command_status: (args = {}) => {
+    const id = args.id || args.taskId;
+    if (!id) {
+      if (bgProcs.size === 0) return 'Nenhum processo em background.';
+      return [...bgProcs.values()].map(e =>
+        `${e.id} pid=${e.pid} ${e.exitCode === null ? 'RODANDO' : `ENCERRADO(${e.exitCode})`} ${Math.round((Date.now() - e.startedAt) / 1000)}s :: ${e.command}`
+      ).join('\n');
+    }
+    const entry = bgProcs.get(id);
+    if (!entry) throw new Error(`command_status: processo ${id} não encontrado (use sem id para listar).`);
+    if (args.action === 'kill') {
+      if (entry.exitCode === null) killTree(entry.pid);
+      entry.exitCode = entry.exitCode ?? -1;
+      return `OK: processo ${id} (pid ${entry.pid}) encerrado.`;
+    }
+    const n = Math.min(Number(args.lines) || 60, 400);
+    return `${id} ${entry.exitCode === null ? 'RODANDO' : `ENCERRADO (código ${entry.exitCode})`} :: ${entry.command}\n--- últimas ${n} linhas ---\n${entry.log.slice(-n).join('\n') || '(sem saída)'}`;
+  },
+
+  browser: async (args = {}) => {
+    const url = args.url;
+    if (!url || !/^https?:\/\//i.test(url)) throw new Error('browser: parâmetro url ausente ou não começa com http(s)://');
+    const exe = BROWSER_PATHS.find(p => fs.existsSync(p));
+    if (!exe) throw new Error('browser: Edge/Chrome não encontrado no sistema.');
+    const width = Number(args.width) || 1280;
+    const height = Number(args.height) || 800;
+    // Perfil isolado: não toca no navegador/perfil do usuário nem no perfil do Google Flow
+    const base = ['--headless=new', '--disable-gpu', '--no-first-run', '--hide-scrollbars',
+      `--user-data-dir=${path.join(os.tmpdir(), 'v0id_headless_profile')}`,
+      `--window-size=${width},${height}`, '--virtual-time-budget=6000'];
+
+    if (args.action === 'dom' || args.action === 'text') {
+      // Async (execFileAsync): não bloqueia o event loop do Next.js se a URL apontar para o próprio localhost:3000
+      const { stdout: html } = await execFileAsync(exe, [...base, '--dump-dom', url], { encoding: 'utf8', timeout: 40000, maxBuffer: 50 * 1024 * 1024 });
+      return capChars(htmlToText(html)) || '(página renderizou sem texto)';
+    }
+
+    const dir = path.resolve(v0idRootDir(), 'ui-launcher', 'public', 'generated');
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `shot_${Date.now()}.png`;
+    const file = path.join(dir, name);
+    await execFileAsync(exe, [...base, `--screenshot=${file}`, url], { timeout: 40000 });
+    if (!fs.existsSync(file)) throw new Error(`browser: screenshot falhou para ${url}`);
+    return `OK: screenshot de ${url} (${width}x${height}) — a imagem foi anexada para você analisar visualmente.\n[IMAGE_PATH:${file}]\n![screenshot](/generated/${name})`;
+  },
+
+  view_image: (args = {}) => {
+    const rawPath = args.filePath || args.path || args.file;
+    if (!rawPath) throw new Error('view_image: parâmetro filePath ausente.');
+    const fullPath = rawPath.startsWith('/generated/')
+      ? path.resolve(v0idRootDir(), 'ui-launcher', 'public', rawPath.slice(1))
+      : resolveV0idPath(rawPath);
+    if (!fs.existsSync(fullPath)) throw new Error(`view_image: arquivo não encontrado: ${fullPath}`);
+    if (!/\.(png|jpe?g|webp|gif)$/i.test(fullPath)) throw new Error('view_image: formato suportado: png, jpg, webp, gif.');
+    return `OK: imagem ${path.basename(fullPath)} anexada para análise visual.\n[IMAGE_PATH:${fullPath}]`;
   }
 };

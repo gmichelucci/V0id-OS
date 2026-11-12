@@ -105,13 +105,61 @@ export const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'run_command',
-      description: 'Executa um comando no PowerShell do Windows (ex: npm test, git status, node script.js) e retorna a saída.',
+      description: 'Executa um comando no PowerShell do Windows (ex: npm test, git status, node script.js) e retorna a saída. Use background:true para servidores/watchers/processos longos.',
       parameters: {
         type: 'object',
         properties: {
-          command: { type: 'string', description: 'Comando PowerShell a executar' }
+          command: { type: 'string', description: 'Comando PowerShell a executar' },
+          background: { type: 'boolean', description: 'Roda sem bloquear e retorna um id para command_status (dev servers, builds longos)' },
+          timeoutMs: { type: 'number', description: 'Timeout em ms para comandos normais (padrão 45000)' }
         },
         required: ['command']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'command_status',
+      description: 'Lê a saída de um processo em background pelo id, lista todos os processos (sem id) ou encerra um (action: kill).',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Id retornado por run_command background (omitir para listar)' },
+          action: { type: 'string', enum: ['status', 'kill'], description: 'status (padrão) ou kill' },
+          lines: { type: 'number', description: 'Quantas linhas finais de log mostrar (padrão 60)' }
+        }
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'browser',
+      description: 'Abre uma URL em navegador headless real. screenshot: tira print e anexa a imagem para análise visual. dom: texto renderizado após JavaScript (SPAs, localhost).',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'URL http(s), ex: http://localhost:5173' },
+          action: { type: 'string', enum: ['screenshot', 'dom'], description: 'screenshot (padrão) ou dom' },
+          width: { type: 'number', description: 'Largura da janela (padrão 1280)' },
+          height: { type: 'number', description: 'Altura da janela (padrão 800)' }
+        },
+        required: ['url']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'view_image',
+      description: 'Anexa uma imagem do disco (png/jpg/webp/gif) para você analisá-la visualmente.',
+      parameters: {
+        type: 'object',
+        properties: {
+          filePath: { type: 'string', description: 'Caminho da imagem (absoluto, relativo ao projeto, ou /generated/arquivo.png)' }
+        },
+        required: ['filePath']
       }
     }
   },
@@ -403,8 +451,8 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
     model,
     messages: [...messages],
     temperature: 0.2,
-    max_tokens: 1500,
-    repetition_penalty: 1.15
+    // 1500 truncava write_file de arquivos médios (JSON da tool call cortado). repetition_penalty removido: Groq/Cerebras rejeitam.
+    max_tokens: 8000
   };
 
   const isStreaming = typeof options.onChunk === 'function' && (!options.tools || options.tools.length === 0);

@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tools, compressOutput } from './tools.js';
+import { tools, compressOutput, DANGEROUS_CMD } from './tools.js';
 import { V0idAgent } from './agent.js';
 import { V0idWSServer } from './ws_server.js';
 import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
@@ -38,6 +38,14 @@ assert(longRead.startsWith('L500\n') && longRead.includes('linhas 500 a 849'), '
 // b5) search_code com aspas na query não quebra (sem shell) — encontra a própria linha deste teste
 const quoted = tools.search_code({ query: 'const q = "nunca"; rm -rf' });
 assert(quoted.includes('agent.test.js'), 'search_code must handle quotes safely');
+
+// b6) guarda de comandos destrutivos — só o regex, NUNCA executar esses comandos num teste
+for (const bad of ['format C:', 'Format-Volume -DriveLetter C', 'Remove-Item C:\\ -Recurse', 'rm -rf /', 'del /s /q C:\\*', 'git push -f', 'git push origin main --force', 'shutdown /s', 'diskpart']) {
+  assert(DANGEROUS_CMD.test(bad), `guard deveria bloquear: ${bad}`);
+}
+for (const ok of ['git status', 'rm -rf node_modules', 'del C:\\V0id\\tmp\\a.txt', 'git push origin main', 'npm run format']) {
+  assert(!DANGEROUS_CMD.test(ok), `guard não deveria bloquear: ${ok}`);
+}
 
 // c) list_dir
 const dirList = tools.list_dir({ dir: '.' });

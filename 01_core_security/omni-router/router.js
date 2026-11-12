@@ -108,67 +108,88 @@ export class OmniRouter {
     // =========================================================================
     if (process.env.GROQ_API_KEY) {
       ultraSpeed120bCandidates.push({
-        id: 'groq_versatile',
-        name: 'Groq (Llama 3.3 70B Versatile)',
+        id: 'groq_120b',
+        name: 'Groq (GPT-OSS 120B)',
         tier: 3,
         type: 'openai_compatible',
         baseUrl: 'https://api.groq.com/openai/v1',
         key: process.env.GROQ_API_KEY,
-        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'
+        model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b'
       });
       ultraSpeed120bCandidates.push({
-        id: 'groq_instant',
-        name: 'Groq (Llama 3.1 8B Instant)',
+        id: 'groq_qwen38',
+        name: 'Groq (Qwen 3.8 27B)',
         tier: 3,
         type: 'openai_compatible',
         baseUrl: 'https://api.groq.com/openai/v1',
         key: process.env.GROQ_API_KEY,
-        model: 'llama-3.1-8b-instant'
+        model: 'qwen/qwen3.8-27b'
       });
     }
 
     if (process.env.CEREBRAS_API_KEY) {
       ultraSpeed120bCandidates.push({
-        id: 'cerebras_70b',
-        name: 'Cerebras (Llama 3.3 70B Extreme Speed)',
+        id: 'cerebras_120b',
+        name: 'Cerebras (GPT-OSS 120B Extreme Speed)',
         tier: 3,
         type: 'openai_compatible',
         baseUrl: 'https://api.cerebras.ai/v1',
         key: process.env.CEREBRAS_API_KEY,
-        model: process.env.CEREBRAS_MODEL || 'llama-3.3-70b'
+        model: process.env.CEREBRAS_MODEL || 'gpt-oss-120b'
+      });
+      ultraSpeed120bCandidates.push({
+        id: 'cerebras_qwen38',
+        name: 'Cerebras (Qwen 3.8 27B)',
+        tier: 3,
+        type: 'openai_compatible',
+        baseUrl: 'https://api.cerebras.ai/v1',
+        key: process.env.CEREBRAS_API_KEY,
+        model: 'qwen-3.8-27b'
       });
     }
 
     // =========================================================================
     // 4º TIER OPENROUTER FREE: Modelos Livres de Respaldo Atualizados
     // =========================================================================
+    // shortcut: slugs :free do OpenRouter mudam com frequência (lista de 2026-11 via /api/v1/models, todos com tools); revisar quando falharem
     if (process.env.OPENROUTER_API_KEY) {
       openRouterFreeCandidates.push({
-        id: 'openrouter_llama33_free',
-        name: 'OpenRouter Free (Llama 3.3 70B Instruct)',
+        id: 'openrouter_nemotron_ultra_free',
+        name: 'OpenRouter Free (Nemotron 3 Ultra 550B)',
         tier: 4,
         type: 'openai_compatible',
         baseUrl: 'https://openrouter.ai/api/v1',
         key: process.env.OPENROUTER_API_KEY,
-        model: 'meta-llama/llama-3.3-70b-instruct:free'
+        model: 'nvidia/nemotron-3-ultra-550b-a55b:free'
       });
       openRouterFreeCandidates.push({
-        id: 'openrouter_qwen_coder_free',
-        name: 'OpenRouter Free (Qwen 2.5 Coder 32B)',
+        id: 'openrouter_nemotron_vl_free',
+        name: 'OpenRouter Free (Nemotron 3.5 Super VL)',
         tier: 4,
         type: 'openai_compatible',
         baseUrl: 'https://openrouter.ai/api/v1',
         key: process.env.OPENROUTER_API_KEY,
-        model: 'qwen/qwen-2.5-coder-32b-instruct:free'
+        model: 'nvidia/nemotron-3.5-super-vl:free',
+        supportsVision: true
       });
       openRouterFreeCandidates.push({
-        id: 'openrouter_deepseek_r1_free',
-        name: 'OpenRouter Free (DeepSeek R1 Reasoning)',
+        id: 'openrouter_gemma4_free',
+        name: 'OpenRouter Free (Gemma 4 31B)',
         tier: 4,
         type: 'openai_compatible',
         baseUrl: 'https://openrouter.ai/api/v1',
         key: process.env.OPENROUTER_API_KEY,
-        model: 'deepseek/deepseek-r1:free'
+        model: 'google/gemma-4-31b-it:free',
+        supportsVision: true
+      });
+      openRouterFreeCandidates.push({
+        id: 'openrouter_north_code_free',
+        name: 'OpenRouter Free (Cohere North Mini Code)',
+        tier: 4,
+        type: 'openai_compatible',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        key: process.env.OPENROUTER_API_KEY,
+        model: 'cohere/north-mini-code:free'
       });
     }
 
@@ -182,9 +203,9 @@ export class OmniRouter {
       list = [...eliteCandidates, ...fastFlashCandidates, ...ultraSpeed120bCandidates, ...openRouterFreeCandidates];
     }
 
-    // Se requisição inclui imagens (visão computacional), roteia apenas para modelos com suporte a visão (Gemini)
+    // Se requisição inclui imagens (visão computacional), roteia apenas para modelos com suporte a visão
     if (options.images && options.images.length > 0) {
-      list = list.filter(p => p.type === 'gemini');
+      list = list.filter(p => p.type === 'gemini' || p.supportsVision === true);
     }
 
     return list;

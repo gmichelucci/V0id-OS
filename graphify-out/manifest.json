@@ -24,15 +24,15 @@
     "semantic_hash": ""
   },
   "01_core_security/omni-router/providers.js": {
-    "mtime": 1794041789.7213035,
-    "seen": 1794041899.306185,
-    "ast_hash": "2a9a8bd4be4cb79b5f9fdcbf11e19743",
+    "mtime": 1794489588.9124963,
+    "seen": 1794506946.0711963,
+    "ast_hash": "01d92dcea52218efefab064f1fd87572",
     "semantic_hash": ""
   },
   "01_core_security/omni-router/router.js": {
-    "mtime": 1794041194.9725106,
-    "seen": 1794041340.7788596,
-    "ast_hash": "8a09758ae06ff4eda05d1d7e4c6cb0da",
+    "mtime": 1794506806.316279,
+    "seen": 1794506946.0711963,
+    "ast_hash": "a737a889502d0a2c3b33cd4c32e3b812",
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/agent.js": {
@@ -42,9 +42,9 @@
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/agent.test.js": {
-    "mtime": 1793426115.2252896,
-    "seen": 1793426133.2649481,
-    "ast_hash": "0e7f48f02320411b08f06f801de8afdc",
+    "mtime": 1794489090.9317126,
+    "seen": 1794506946.0711963,
+    "ast_hash": "93b5ea9a32e7408cc30c258c6e906fc6",
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/cli.js": {
@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/tools.js": {
-    "mtime": 1794041771.1496756,
-    "seen": 1794041899.306185,
-    "ast_hash": "e3742441bc45d0bffde4e17e77ee42d2",
+    "mtime": 1794506657.5551949,
+    "seen": 1794506946.0711963,
+    "ast_hash": "d71b094abc1ea799d3ef82ba19bbccda",
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/ws_server.js": {
@@ -156,9 +156,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/chat.ts": {
-    "mtime": 1794082075.0846672,
-    "seen": 1794082519.658184,
-    "ast_hash": "552e808bb4564381c074883d3cd31bfe",
+    "mtime": 1794506479.2800863,
+    "seen": 1794506946.0711963,
+    "ast_hash": "47e21d7085c0dfc0b2e9b737bf832c1b",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/files.ts": {
@@ -216,9 +216,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/GlobalChatView.tsx": {
-    "mtime": 1794082378.0654645,
-    "seen": 1794082519.658184,
-    "ast_hash": "10b142901f6a305dd376c83d6d0b3bdd",
+    "mtime": 1794489090.825802,
+    "seen": 1794506946.0711963,
+    "ast_hash": "4ebf92b1cf33d1cec27c6a29b3788e50",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/PluginsRulesView.tsx": {
@@ -593,10 +593,28 @@
     "ast_hash": "e2ec320674bf3fbb8688eb97698a7afe",
     "semantic_hash": ""
   },
-  "scripts/fix_projects.js": {
-    "mtime": 1794082013.236981,
-    "seen": 1794082519.658184,
-    "ast_hash": "bf5febb081d5564fb8c935e2eeeb159d",
+  "projetos/global/src/v0id-game-engine/src_cpp/v0id_engine.cpp": {
+    "mtime": 1794082569.7886157,
+    "seen": 1794456460.1329865,
+    "ast_hash": "373608263b7f4d24bbe17c9bda444f88",
+    "semantic_hash": ""
+  },
+  "projetos/global/src/v0id-game-engine/src_cpp/v0id_engine.h": {
+    "mtime": 1794082569.7901309,
+    "seen": 1794456460.1329865,
+    "ast_hash": "96a13c372d189eda10e55bda4176b627",
+    "semantic_hash": ""
+  },
+  "projetos/global/src/v0id-game-engine/tools/blender_export_pipeline.py": {
+    "mtime": 1794082569.793088,
+    "seen": 1794456460.1329865,
+    "ast_hash": "ded42e321d7a7e470d4f22fc27cd818e",
+    "semantic_hash": ""
+  },
+  "projetos/global/src/v0id-game-engine/assets/v0id_icon.svg": {
+    "mtime": 1794082569.7846136,
+    "seen": 1794456460.1329865,
+    "ast_hash": "ddab23fe0dd21c8999f615a8b3422f45",
     "semantic_hash": ""
   }
 }
