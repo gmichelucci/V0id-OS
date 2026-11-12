@@ -549,25 +549,37 @@ Finalize convidando o usuário a dar o OK para você iniciar a execução.`;
     let chosenTier: any = 1;
     let chosenModel = 'default';
 
-    // Loop ReAct Agêntico Autônomo Profundo (até 10 turnos iterativos)
-    const MAX_TURNS = 10;
-    for (let turn = 0; turn < MAX_TURNS; turn++) {
-      const response = await router.route(currentPrompt, {
-        forceComplex: toggles?.forceComplex === true,
-        tools: chatMode === 'nuvem' ? [] : TOOL_DEFINITIONS,
-        systemPrompt: chatMode === 'nuvem'
-          ? "Você é o agente Jules na nuvem, conectado remotamente ao GitHub. Como você não possui acesso ao disco local, execute apenas operações git remotas. Seja extremamente eficiente."
-          : systemPrompt,
-        history: previousHistory,
-        images: extractedImages,
-        uncensored: toggles?.uncensoredMode === true || hasUncensoredIntent,
-        forceAgy: toggles?.forceAgy,
-        promptImprover: toggles?.promptImprover !== false,
-        cavemanMode: toggles?.cavemanMode === true,
-        ponytail: toggles?.ponytail !== false,
-        onChunk: isStreaming ? (chunk: string) => emitEvent('delta', { chunk }) : undefined,
-        chatMode
-      });
+    // Loop ReAct Agêntico Autônomo Profundo
+    const MAX_TURNS = 20;
+    // Memória de trabalho: acumula TODOS os passos (não só o último turno), senão o modelo esquece o que já leu/editou
+    const scratchpad: string[] = [];
+    const SCRATCHPAD_MAX_CHARS = 30000;
+    const buildPrompt = (instruction: string) => {
+      let steps = scratchpad.join('\n\n');
+      if (steps.length > SCRATCHPAD_MAX_CHARS) {
+        steps = `[... passos antigos omitidos por tamanho ...]\n${steps.slice(-SCRATCHPAD_MAX_CHARS)}`;
+      }
+      return `${fullUserPrompt}\n\n=== PASSOS JÁ EXECUTADOS NESTA TAREFA (resultados reais do sistema) ===\n${steps}\n\nINSTRUÇÃO:\n${instruction}`;
+    };
+    const routeOpts = (withTools: boolean) => ({
+      forceComplex: toggles?.forceComplex === true,
+      tools: (chatMode === 'nuvem' || !withTools) ? [] : TOOL_DEFINITIONS,
+      systemPrompt: chatMode === 'nuvem'
+        ? "Você é o agente Jules na nuvem, conectado remotamente ao GitHub. Como você não possui acesso ao disco local, execute apenas operações git remotas. Seja extremamente eficiente."
+        : systemPrompt,
+      history: previousHistory,
+      images: extractedImages,
+      uncensored: toggles?.uncensoredMode === true || hasUncensoredIntent,
+      forceAgy: toggles?.forceAgy,
+      promptImprover: toggles?.promptImprover !== false,
+      cavemanMode: toggles?.cavemanMode === true,
+      ponytail: toggles?.ponytail !== false,
+      onChunk: isStreaming ? (chunk: string) => emitEvent('delta', { chunk }) : undefined,
+      chatMode
+    });
+
+    for (let turn = 0; turn < MAX_TURNS && !isAborted; turn++) {
+      const response = await router.route(currentPrompt, routeOpts(true));
 
       chosenProvider = response.providerUsed || chosenProvider;
       chosenTier = response.tier || chosenTier;
@@ -611,21 +623,23 @@ Finalize convidando o usuário a dar o OK para você iniciar a execução.`;
         }
       }
 
-      // Formata os resultados reais do disco para a próxima iteração cognitiva
+      // Formata os resultados reais do disco e acumula na memória de trabalho
       const toolSummary = turnResults.map(t => {
-        const argStr = JSON.stringify(t.args);
-        const resStr = typeof t.result === 'string' ? t.result.slice(0, 4000) : (t.error ? `ERRO: ${t.error}` : JSON.stringify(t.result));
+        const argStr = JSON.stringify(t.args).slice(0, 600);
+        const resStr = typeof t.result === 'string' ? t.result.slice(0, 6000) : (t.error ? `ERRO: ${t.error}` : JSON.stringify(t.result).slice(0, 6000));
         return `[FERRAMENTA: ${t.tool}(${argStr})]\nRESULTADO:\n${resStr}`;
       }).join('\n\n');
+      scratchpad.push(`--- Passo ${turn + 1} ---\n${toolSummary}`);
 
-      currentPrompt = `Você invocou as seguintes ferramentas no sistema operacional:
-${toolSummary}
+      currentPrompt = buildPrompt('Analise as saídas reais acima. Se algo falhou, corrija e tente de novo. Se a tarefa está concluída e verificada, escreva a resposta final em Markdown (o que foi feito, arquivos alterados, como foi verificado). Se ainda falta algo, chame a próxima ferramenta.');
+    }
 
-PERGUNTA ORIGINAL DO USUÁRIO:
-"${message}"
-
-INSTRUÇÃO:
-Analise as saídas reais acima. Se você já possui todos os dados para responder ao usuário com perfeição e profundidade, elabore a resposta final estruturada em Markdown. Se ainda faltar algum detalhe específico do disco ou do sistema, faça outra chamada de ferramenta necessária.`;
+    // Esgotou os turnos sem resposta final: pede um resumo honesto do estado atual (sem ferramentas)
+    if (!finalAnswer && scratchpad.length > 0 && !isAborted) {
+      try {
+        const wrap = await router.route(buildPrompt('O limite de passos desta rodada acabou. NÃO chame ferramentas. Resuma honestamente: o que foi concluído, o que ficou pendente e qual o próximo passo. O usuário pode responder "continue" para seguir.'), routeOpts(false));
+        finalAnswer = wrap.text || '';
+      } catch {}
     }
 
     let text = finalAnswer;

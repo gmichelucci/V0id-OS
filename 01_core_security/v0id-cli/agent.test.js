@@ -21,6 +21,24 @@ tools.apply_diff({ file: testFile, target: 'Line 2', replacement: 'Line TWO' });
 const diffContent = tools.read_file({ filePath: testFile });
 assert(diffContent.includes('Line TWO'), 'apply_diff failed');
 
+// b2) apply_diff recusa target ambíguo em vez de editar o trecho errado
+tools.write_file({ path: testFile, content: 'x = 1\nx = 1\n' });
+assert.throws(() => tools.apply_diff({ file: testFile, target: 'x = 1', replacement: 'x = 2' }), /ambíguo/);
+
+// b3) apply_diff preserva CRLF do arquivo (não converte o arquivo inteiro para LF)
+tools.write_file({ path: testFile, content: 'a\r\nb\r\nc\r\n' });
+tools.apply_diff({ file: testFile, target: 'a\nb', replacement: 'A\nB' });
+assert.strictEqual(fs.readFileSync(path.resolve(process.cwd(), testFile), 'utf8'), 'A\r\nB\r\nc\r\n', 'CRLF must be preserved');
+
+// b4) read_file respeita startLine em arquivo longo sem endLine
+tools.write_file({ path: testFile, content: Array.from({ length: 1000 }, (_, i) => `L${i + 1}`).join('\n') });
+const longRead = tools.read_file({ file: testFile, startLine: 500 });
+assert(longRead.startsWith('L500\n') && longRead.includes('linhas 500 a 849'), 'read_file must honor startLine on long files');
+
+// b5) search_code com aspas na query não quebra (sem shell) — encontra a própria linha deste teste
+const quoted = tools.search_code({ query: 'const q = "nunca"; rm -rf' });
+assert(quoted.includes('agent.test.js'), 'search_code must handle quotes safely');
+
 // c) list_dir
 const dirList = tools.list_dir({ dir: '.' });
 assert(dirList.includes('V0ID_SPEC.md'), 'list_dir failed');

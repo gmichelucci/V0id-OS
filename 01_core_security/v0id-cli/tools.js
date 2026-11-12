@@ -1,7 +1,7 @@
 // V0id CLI - Core Deterministic Local Tools Engine
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execSync, execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { flowBridge } from '../flow-bridge/flow_client.js';
 
@@ -157,10 +157,11 @@ export const tools = {
     const start = args.startLine ? Math.max(1, args.startLine) : 1;
     const end = args.endLine ? Math.min(lines.length, args.endLine) : lines.length;
 
-    // Se o arquivo for muito longo e nenhuma faixa foi pedida, lê até 350 linhas com aviso claro (sem picotar o código)
-    if (!args.endLine && lines.length > 350) {
-      const slice = lines.slice(0, 350).join('\n');
-      return `${slice}\n\n... [Arquivo longo: mostrando linhas 1 a 350 de ${lines.length}. Use startLine e endLine para ler outras seções com precisão.]`;
+    // Se o arquivo for muito longo e nenhuma faixa foi pedida, lê até 350 linhas a partir de startLine com aviso claro
+    if (!args.endLine && end - start + 1 > 350) {
+      const last = start + 349;
+      const slice = lines.slice(start - 1, last).join('\n');
+      return `${slice}\n\n... [Arquivo longo: mostrando linhas ${start} a ${last} de ${lines.length}. Use startLine e endLine para ler outras seções com precisão.]`;
     }
     return lines.slice(start - 1, end).join('\n');
   },
@@ -195,38 +196,26 @@ export const tools = {
     const target = args.target;
     const replacement = args.replacement !== undefined ? args.replacement : '';
     if (!target) throw new Error('apply_diff: parâmetro target ausente.');
-    const snapId = createSnapshot(fullPath);
-    const snapSuffix = snapId ? ` [SNAPSHOT:${snapId}]` : '';
     const original = fs.readFileSync(fullPath, 'utf8');
 
-    // 1. Casamento direto
-    if (original.includes(target)) {
-      const occurrences = original.split(target).length - 1;
-      if (occurrences > 1) {
-        const idx = original.indexOf(target);
-        const updated = original.slice(0, idx) + replacement + original.slice(idx + target.length);
-        fs.writeFileSync(fullPath, updated, 'utf8');
-        if (snapId) recordSnapshotAfter(snapId, updated);
-        return `OK: Diff aplicado na 1ª de ${occurrences} ocorrências em ${rawPath}${snapSuffix}`;
-      }
-      const updated = original.replace(target, replacement);
-      fs.writeFileSync(fullPath, updated, 'utf8');
-      if (snapId) recordSnapshotAfter(snapId, updated);
-      return `OK: Diff aplicado com sucesso em ${rawPath}${snapSuffix}`;
+    // Casa o trecho no estilo de quebra de linha do próprio arquivo, sem converter o resto do arquivo (evita diff gigante no git)
+    const eol = original.includes('\r\n') ? '\r\n' : '\n';
+    const toEol = (s) => s.replace(/\r\n/g, '\n').replace(/\n/g, eol);
+    const t = original.includes(target) ? target : toEol(target);
+    const occurrences = original.split(t).length - 1;
+    if (occurrences === 0) {
+      throw new Error(`Target string not found in ${rawPath}. Leia o arquivo com read_file e copie o trecho exato (incluindo indentação).`);
     }
-
-    // 2. Casamento tolerante a quebras de linha Windows/Unix (\r\n vs \n)
-    const normOriginal = original.replace(/\r\n/g, '\n');
-    const normTarget = target.replace(/\r\n/g, '\n');
-    if (normOriginal.includes(normTarget)) {
-      const normReplacement = replacement.replace(/\r\n/g, '\n');
-      const updated = normOriginal.replace(normTarget, normReplacement);
-      fs.writeFileSync(fullPath, updated, 'utf8');
-      if (snapId) recordSnapshotAfter(snapId, updated);
-      return `OK: Diff aplicado com sucesso em ${rawPath} (normalizado CRLF/LF)${snapSuffix}`;
+    if (occurrences > 1) {
+      throw new Error(`Target ambíguo: aparece ${occurrences} vezes em ${rawPath}. Inclua mais linhas de contexto ao redor para identificar um único trecho.`);
     }
-
-    throw new Error(`Target string not found in ${rawPath}. Certifique-se de que o trecho a ser substituído coincide exatamente com o arquivo.`);
+    const snapId = createSnapshot(fullPath);
+    const snapSuffix = snapId ? ` [SNAPSHOT:${snapId}]` : '';
+    const idx = original.indexOf(t);
+    const updated = original.slice(0, idx) + toEol(replacement) + original.slice(idx + t.length);
+    fs.writeFileSync(fullPath, updated, 'utf8');
+    if (snapId) recordSnapshotAfter(snapId, updated);
+    return `OK: Diff aplicado com sucesso em ${rawPath}${snapSuffix}`;
   },
 
   list_dir: (args = {}) => {
@@ -249,18 +238,21 @@ export const tools = {
     if (!query) throw new Error('search_code: parâmetro query ausente.');
     const root = getActiveProjectRoot(args.projectRoot);
     const dir = args.dirPath ? resolveV0idPath(args.dirPath, root) : root;
-    try {
-      const cmd = `git grep -n -I --max-count 40 -e "${query.replace(/"/g, '\\"')}"`;
-      const out = execSync(cmd, { cwd: dir, encoding: 'utf8', timeout: 8000, stdio: ['pipe', 'pipe', 'ignore'] });
-      return compressOutput(out.trim() || 'Nenhum resultado encontrado.', 50);
-    } catch (err) {
+    // Args em array (sem shell): aspas/símbolos na query não quebram nem injetam comandos.
+    // --no-index cobre pastas que não são repositório git; excludes evitam varrer dependências.
+    const base = ['grep', '-n', '-I', '-i', '--max-count', '20', '-e', String(query)];
+    const excludes = ['--', '.', ':!node_modules', ':!.next', ':!dist', ':!build', ':!.git'];
+    for (const extra of [[], ['--no-index', '--exclude-standard']]) {
       try {
-        const psCmd = `Get-ChildItem -Path "${dir}" -Recurse -File -Exclude node_modules,.next,.git -ErrorAction SilentlyContinue | Select-String -Pattern "${query.replace(/"/g, '`"')}" | Select-Object -First 30 | ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" }`;
-        const psOut = execSync(psCmd, { cwd: dir, shell: 'powershell.exe', encoding: 'utf8', timeout: 12000 });
-        if (psOut && psOut.trim()) return compressOutput(psOut.trim(), 40);
-      } catch {}
-      return `Busca finalizada: nenhum resultado encontrado para "${query}" em ${dir}.`;
+        const out = execFileSync('git', [...base.slice(0, 1), ...extra, ...base.slice(1), ...excludes], {
+          cwd: dir, encoding: 'utf8', timeout: 15000, maxBuffer: 20 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore']
+        });
+        return compressOutput(out.trim(), 80);
+      } catch (err) {
+        if (err.status === 1) return `Nenhum resultado para "${query}" em ${dir}.`; // git grep: 1 = sem matches
+      }
     }
+    return `Busca falhou em ${dir} (git indisponível ou pasta inválida).`;
   },
 
   find_files: (args = {}) => {
@@ -569,10 +561,10 @@ export const tools = {
         timeout: args.timeoutMs || 45000,
         shell: isWindows ? 'powershell.exe' : '/bin/sh'
       });
-      return compressOutput(raw, 40);
+      return compressOutput(raw, 120);
     } catch (err) {
-      const stdout = err.stdout ? compressOutput(err.stdout, 20) : '';
-      const stderr = err.stderr ? compressOutput(err.stderr, 20) : '';
+      const stdout = err.stdout ? compressOutput(err.stdout, 60) : '';
+      const stderr = err.stderr ? compressOutput(err.stderr, 60) : '';
       throw new Error(`Command failed with code ${err.status}\nSTDOUT: ${stdout}\nSTDERR: ${stderr}\nError: ${err.message}`);
     }
   },
@@ -604,35 +596,23 @@ export const tools = {
   web_search: async (args = {}) => {
     const query = args.query || args.q || args.search;
     if (!query) throw new Error('web_search: parâmetro query ausente.');
-    try {
-      const ddgApiUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1`;
-      const res = await fetch(ddgApiUrl, { signal: AbortSignal.timeout(8000) });
-      const data = await res.json().catch(() => ({}));
-      const parts = [];
-      if (data.AbstractText) {
-        parts.push(`**${data.Heading || query}**\n${data.AbstractText}\nFonte: ${data.AbstractURL || 'DuckDuckGo'}`);
-      }
-      if (Array.isArray(data.RelatedTopics)) {
-        for (const rt of data.RelatedTopics.slice(0, 4)) {
-          if (rt.Text) parts.push(`• ${rt.Text}${rt.FirstURL ? ` (${rt.FirstURL})` : ''}`);
-        }
-      }
-      if (parts.length > 0) {
-        return `Resultados de pesquisa para "${query}":\n\n${parts.join('\n\n')}`;
-      }
-      // Fallback Wikipedia
-      const wikiUrl = `https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(query)}`;
-      const wRes = await fetch(wikiUrl, { signal: AbortSignal.timeout(6000) });
-      if (wRes.ok) {
-        const wData = await wRes.json();
-        if (wData.extract) {
-          return `**${wData.title}** (Wikipedia):\n${wData.extract}\nURL: ${wData.content_urls?.desktop?.page || wikiUrl}`;
-        }
-      }
-      return `Pesquisa web executada para "${query}". Nenhum resumo enciclopédico direto retornado. Use fetch_web com a URL exata se possuir um link direto.`;
-    } catch (err) {
-      return `Nota da busca web: ${err.message}`;
-    }
+    const q = encodeURIComponent(query);
+    const get = (url) => fetch(url, { headers: { 'User-Agent': 'V0idOS/1.0' }, signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : {});
+    const strip = (s = '') => s.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&');
+    // APIs públicas sem chave: Stack Overflow (dúvidas técnicas), GitHub (libs/repos), Wikipedia (conceitos), DDG (respostas diretas)
+    const [so, gh, wiki, ddg] = await Promise.allSettled([
+      get(`https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${q}&site=stackoverflow&pagesize=4`),
+      get(`https://api.github.com/search/repositories?q=${q}&per_page=4`),
+      get(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${q}&format=json&srlimit=3`),
+      get(`https://api.duckduckgo.com/?q=${q}&format=json&no_html=1`)
+    ]).then(rs => rs.map(r => r.status === 'fulfilled' ? r.value : {}));
+    const parts = [];
+    if (ddg.AbstractText) parts.push(`**Resposta direta:** ${ddg.AbstractText} (${ddg.AbstractURL})`);
+    for (const i of so.items || []) parts.push(`• [StackOverflow${i.is_answered ? ' ✔' : ''}] ${strip(i.title)} — ${i.link}`);
+    for (const r of gh.items || []) parts.push(`• [GitHub ★${r.stargazers_count}] ${r.full_name}: ${(r.description || '').slice(0, 140)} — ${r.html_url}`);
+    for (const s of wiki.query?.search || []) parts.push(`• [Wikipedia] ${s.title}: ${strip(s.snippet).slice(0, 160)} — https://en.wikipedia.org/wiki/${encodeURIComponent(s.title.replace(/ /g, '_'))}`);
+    if (parts.length === 0) return `Nenhum resultado para "${query}". Tente termos em inglês ou mais curtos.`;
+    return `Resultados para "${query}" (use fetch_web na URL mais promissora para ler o conteúdo):\n\n${parts.join('\n')}`;
   },
 
   fetch_web: async (args = {}) => {
@@ -652,7 +632,8 @@ export const tools = {
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-      return compressOutput(clean, 60);
+      // HTML vira uma linha só, então corta por caracteres (compressOutput corta por linhas e não teria efeito)
+      return clean.length > 12000 ? `${clean.slice(0, 12000)} ... [cortado: ${clean.length} caracteres no total]` : clean;
     } catch (err) {
       return `Falha ao carregar [${rawUrl}]: ${err.message}`;
     }
