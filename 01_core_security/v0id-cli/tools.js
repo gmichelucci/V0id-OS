@@ -601,6 +601,9 @@ export const tools = {
     if (DANGEROUS_CMD.test(command)) {
       throw new Error(`BLOQUEADO pelo guarda de segurança (comando destrutivo/irreversível): "${command}". Não tente contornar. Explique ao usuário o que pretende fazer; se ele quiser, ele executa manualmente no Terminal Integrado.`);
     }
+    if (new RegExp(`\\b(taskkill|stop-process|kill)\\b[^\\r\\n]*(?:${process.pid}|${process.ppid})\\b`, 'i').test(command)) {
+      throw new Error(`BLOQUEADO: o comando tentou encerrar o próprio processo do servidor V0id OS (PID ${process.pid}). Nunca encerre a porta 3000 nem o servidor que está atendendo esta conversa.`);
+    }
     const root = getActiveProjectRoot(args.projectRoot);
     const cwd = args.cwd ? resolveV0idPath(args.cwd, root) : root;
     const isWindows = process.platform === 'win32';

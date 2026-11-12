@@ -105,7 +105,7 @@ export const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'run_command',
-      description: 'Executa um comando no PowerShell do Windows (ex: npm test, git status, node script.js) e retorna a saída. Use background:true para servidores/watchers/processos longos.',
+      description: 'Executa um comando no PowerShell 5 do Windows (use `;` para encadear comandos, NUNCA `&&`). Use background:true para servidores/watchers/processos longos.',
       parameters: {
         type: 'object',
         properties: {
