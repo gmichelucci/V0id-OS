@@ -477,13 +477,37 @@ export default function LauncherPage() {
     }
   };
 
-  // Abrir pasta no Windows Explorer
+  // Abrir pasta no Windows Explorer (ou escolher pasta local se estiver em Global)
   const handleOpenFolder = async () => {
     try {
+      if (activeProjectId === 'global') {
+        showToast('Abrindo seletor de pasta do Windows...');
+        const pickRes = await fetch('/api/projects?action=browse_folder', { method: 'POST' });
+        const pick = await pickRes.json();
+        if (!pick.success || !pick.folderPath) {
+          showToast(pick.message || 'Nenhuma pasta selecionada');
+          return;
+        }
+        const linkRes = await fetch('/api/projects?action=link_repo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ localPath: pick.folderPath, name: pick.name })
+        });
+        const linkData = await linkRes.json();
+        if (linkData.success && linkData.project) {
+          await loadProjects();
+          setActiveProjectId(linkData.project.id);
+          showToast(`Projeto "${linkData.project.name}" aberto!`);
+        } else {
+          showToast(linkData.error || 'Falha ao vincular pasta');
+        }
+        return;
+      }
+
       const res = await fetch('/api/projects?action=open_folder', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: activeProjectId === 'global' ? '' : activeProjectId })
+        body: JSON.stringify({ id: activeProjectId })
       });
       const data = await res.json();
       showToast(data.message || 'Abrindo pasta no Windows Explorer...');

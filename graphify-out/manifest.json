@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/tools.js": {
-    "mtime": 1794516123.321001,
-    "seen": 1794516142.4055495,
-    "ast_hash": "4fbc4f88665e12c78cd35c6d8bb64efb",
+    "mtime": 1795036286.0882065,
+    "seen": 1795036733.9146957,
+    "ast_hash": "c552b85db333d086a22e737ac99a8937",
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/ws_server.js": {
@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "03_chat_projects_nexus/nexus-db/nexus.js": {
-    "mtime": 1794082057.4977555,
-    "seen": 1794082519.658184,
-    "ast_hash": "d22bd9cc94ad1cebb0c1d6e9c344a174",
+    "mtime": 1795036305.4687343,
+    "seen": 1795036733.9146957,
+    "ast_hash": "b58eed0a46387dd95d4825dc4e26f338",
     "semantic_hash": ""
   },
   "03_chat_projects_nexus/nexus-db/nexus.test.js": {
@@ -102,9 +102,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/StudioView.tsx": {
-    "mtime": 1792990270.663974,
-    "seen": 1792991079.6230824,
-    "ast_hash": "1e81fa9f014f9a101c95ef4545770d32",
+    "mtime": 1795036366.2981632,
+    "seen": 1795036733.9146957,
+    "ast_hash": "d81a5afafb16bf64e018b117b90b7eaa",
     "semantic_hash": ""
   },
   "ui-launcher/package.json": {
@@ -126,9 +126,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/index.tsx": {
-    "mtime": 1794075686.497803,
-    "seen": 1794075923.9052184,
-    "ast_hash": "a28584783d017451bba6a18f622b3586",
+    "mtime": 1795036573.7602115,
+    "seen": 1795036733.9146957,
+    "ast_hash": "0b30393e9dfeb6201ca13e2ab991b55c",
     "semantic_hash": ""
   },
   "ui-launcher/postcss.config.js": {
@@ -156,21 +156,21 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/chat.ts": {
-    "mtime": 1794506479.2800863,
-    "seen": 1794506946.0711963,
-    "ast_hash": "47e21d7085c0dfc0b2e9b737bf832c1b",
+    "mtime": 1795036310.0251443,
+    "seen": 1795036733.9146957,
+    "ast_hash": "029c0c52140618301633f95761a8e7c2",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/files.ts": {
-    "mtime": 1794082096.8878784,
-    "seen": 1794082519.658184,
-    "ast_hash": "72d42a46cb52ee9a4b7725956831d924",
+    "mtime": 1795036355.5463822,
+    "seen": 1795036733.9146957,
+    "ast_hash": "7111f62baca6fbf51fd198e3065d4d21",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/projects.ts": {
-    "mtime": 1794082187.7846825,
-    "seen": 1794082519.658184,
-    "ast_hash": "890210fb23af45222b019198c98efd3c",
+    "mtime": 1795036339.1714368,
+    "seen": 1795036733.9146957,
+    "ast_hash": "b9cd53db29b50775fac30751c03bfb73",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/system.ts": {
@@ -216,9 +216,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/GlobalChatView.tsx": {
-    "mtime": 1794489090.825802,
-    "seen": 1794506946.0711963,
-    "ast_hash": "4ebf92b1cf33d1cec27c6a29b3788e50",
+    "mtime": 1795036553.937849,
+    "seen": 1795036733.9146957,
+    "ast_hash": "9eba7d219445b98caeab5ba2e3fdb2a7",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/PluginsRulesView.tsx": {
@@ -615,6 +615,12 @@
     "mtime": 1794082569.7846136,
     "seen": 1794456460.1329865,
     "ast_hash": "ddab23fe0dd21c8999f615a8b3422f45",
+    "semantic_hash": ""
+  },
+  "ui-launcher/components/ProjectFileTree.tsx": {
+    "mtime": 1795036412.0686862,
+    "seen": 1795036733.9146957,
+    "ast_hash": "1c622ad13cdf1ed4eb5a49a4084cca0c",
     "semantic_hash": ""
   }
 }

@@ -287,6 +287,10 @@ export class NexusDB {
     return this.db.prepare('SELECT * FROM chat_sessions WHERE LOWER(project_id) = ? ORDER BY updated_at DESC').all(normProj);
   }
 
+  getAllSessions(limit = 200) {
+    return this.db.prepare('SELECT * FROM chat_sessions ORDER BY updated_at DESC LIMIT ?').all(limit);
+  }
+
   createSession(projectId = 'global', title = 'Nova Conversa') {
     const normProj = (projectId || 'global').toLowerCase();
     const id = `session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;

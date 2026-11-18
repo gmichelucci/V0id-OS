@@ -103,10 +103,23 @@ export default function StudioView({
           <GlobalChatView
             activeProject={activeProject}
             projectId={projectId}
+            onBackToLauncher={onBackToLauncher}
           />
         );
     }
   };
+
+  if (appId === 'chat') {
+    return (
+      <div className="h-screen w-screen flex bg-[#0a0a0f] text-gray-200 overflow-hidden font-sans select-text">
+        <GlobalChatView
+          activeProject={activeProject}
+          projectId={projectId}
+          onBackToLauncher={onBackToLauncher}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#020204] text-gray-200 overflow-hidden font-sans select-text animate-fade-in">

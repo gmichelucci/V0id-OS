@@ -21,6 +21,12 @@ const IGNORED_NAMES = new Set([
   '.cache', '.turbo', '.idea', '.vscode', 'coverage', 'out', 'bin', 'obj', '.flow_browser'
 ]);
 
+const TEXT_EXTS = new Set([
+  '.js', '.ts', '.tsx', '.jsx', '.json', '.md', '.txt', '.html', '.css', '.py', '.rs', '.go',
+  '.gd', '.tscn', '.tres', '.yaml', '.yml', '.toml', '.env', '.sh', '.bat', '.ps1', '.sql',
+  '.c', '.cpp', '.h', '.hpp', '.cs', '.xml', '.cfg', '.ini', '.svelte', '.vue', '.mjs', '.cjs', '.dockerfile'
+]);
+
 function getProjectFolder(id: string): string | null {
   const cleanId = String(id || 'global').toLowerCase().trim();
   if (cleanId === 'global') {
@@ -65,7 +71,7 @@ function scanDir(dir: string, baseDir: string, depth = 0, maxDepth = 6, state = 
         let stat;
         try { stat = fs.statSync(full); } catch { continue; }
         const ext = path.extname(e.name).toLowerCase();
-        const isText = ['.js', '.ts', '.tsx', '.jsx', '.json', '.md', '.txt', '.html', '.css', '.py', '.rs', '.go', '.gd', '.tscn', '.tres', '.yaml', '.yml', '.toml', '.env', '.sh', '.bat', '.ps1', '.sql', '.c', '.cpp', '.h', '.hpp', '.cs'].includes(ext);
+        const isText = TEXT_EXTS.has(ext);
         const isMedia = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.mp4', '.webm', '.wav', '.mp3', '.glb', '.gltf', '.ico'].includes(ext);
         list.push({
           name: e.name,
@@ -123,7 +129,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!fs.existsSync(target)) return res.status(404).json({ error: 'Arquivo não encontrado' });
 
         const ext = path.extname(target).toLowerCase();
-        const isText = ['.js', '.ts', '.tsx', '.jsx', '.json', '.md', '.txt', '.html', '.css', '.py'].includes(ext);
+        const isText = TEXT_EXTS.has(ext);
 
         if (isText) {
           const content = fs.readFileSync(target, 'utf8');

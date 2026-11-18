@@ -15,7 +15,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const proj = ((req.query.project as string) || 'global').toLowerCase();
       const action = req.query.action as string;
 
-      // Retorna sessões existentes para o projeto
+      // Retorna sessões existentes para o projeto ou de todos os projetos
+      if (action === 'all_sessions') {
+        const sessions = nexus.getAllSessions(200);
+        return res.status(200).json({ success: true, sessions });
+      }
       if (action === 'sessions') {
         const sessions = nexus.getSessions(proj);
         return res.status(200).json({ success: true, sessions });
@@ -267,7 +271,7 @@ POSTURA CONVERSACIONAL (HUMANA & FLUIDA):
     }
 
     // Detecção e auto-carregamento de menções @arquivo (Padrão Antigravity)
-    const mentionMatches = message.match(/@([a-zA-Z0-9_\-\.\/\\ ]+\.[a-zA-Z0-9]+)/g);
+    const mentionMatches = message.match(/@([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]+)/g);
     if (mentionMatches) {
       const fs = await dynamicImport('node:fs');
       for (const m of mentionMatches) {

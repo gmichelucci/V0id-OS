@@ -8,6 +8,47 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { flowBridge } from '../flow-bridge/flow_client.js';
 
+/** Resolve e injeta git.exe no PATH no Windows (cobre atualizações do GitHub Desktop). */
+export function ensureGitInPath() {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore', timeout: 3000 });
+    return 'git';
+  } catch {}
+  if (process.platform !== 'win32') return null;
+
+  const candidates = [
+    'C:\\Program Files\\Git\\cmd\\git.exe',
+    'C:\\Program Files (x86)\\Git\\cmd\\git.exe'
+  ];
+  const ghRoot = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'GitHubDesktop');
+  if (fs.existsSync(ghRoot)) {
+    try {
+      const dirs = fs.readdirSync(ghRoot, { withFileTypes: true })
+        .filter(d => d.isDirectory() && d.name.startsWith('app-'))
+        .map(d => d.name)
+        .sort()
+        .reverse();
+      for (const d of dirs) {
+        candidates.push(path.join(ghRoot, d, 'resources', 'app', 'git', 'cmd', 'git.exe'));
+      }
+    } catch {}
+  }
+
+  for (const exe of candidates) {
+    if (fs.existsSync(exe)) {
+      const dir = path.dirname(exe);
+      const cur = process.env.PATH || process.env.Path || '';
+      if (!cur.toLowerCase().includes(dir.toLowerCase())) {
+        process.env.PATH = `${dir}${path.delimiter}${cur}`;
+      }
+      return exe;
+    }
+  }
+  return null;
+}
+
+ensureGitInPath();
+
 export function compressOutput(text, maxLines = 80) {
   if (!text || typeof text !== 'string') return '';
   const lines = text.split('\n');

@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import fs from 'node:fs';
 import path from 'node:path';
-import { exec, execSync } from 'node:child_process';
+import { exec, execFile, execSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 // @ts-ignore
 import { DatabaseSync } from 'node:sqlite';
@@ -76,14 +76,54 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       });
     }
 
-    // 1.2 ACTION: ABRIR DIÁLOGO NATIVO DO WINDOWS PARA ESCOLHER PASTA
+    // 1.2 ACTION: ABRIR DIÁLOGO MODERNO DO WINDOWS EXPLORER (IFileDialog) PARA ESCOLHER PASTA
     if (req.method === 'POST' && req.query.action === 'browse_folder') {
       try {
-        const psScript = `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = 'Selecione a pasta do repositório no seu computador'; $f.ShowNewFolderButton = $true; $top = New-Object System.Windows.Forms.Form; $top.TopMost = $true; $top.Opacity = 0; $top.ShowInTaskbar = $false; $top.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen; $top.Show(); $top.BringToFront(); $res = $f.ShowDialog($top); $top.Dispose(); if ($res -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Write-Output $f.SelectedPath; }`;
+        const psScript = `$cs = @'
+using System;
+using System.Runtime.InteropServices;
+public static class V0idFolderPicker {
+  [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialogRCW {}
+  [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IFileDialog {
+    [PreserveSig] int Show(IntPtr parent);
+    void SetFileTypes(); void SetFileTypeIndex(); void GetFileTypeIndex(); void Advise(); void Unadvise();
+    void SetOptions(uint fos); void GetOptions(out uint pfos);
+    void SetDefaultFolder(IShellItem psi); void SetFolder(IShellItem psi); void GetFolder(out IShellItem ppsi);
+    void GetCurrentSelection(out IShellItem ppsi);
+    void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+    void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);
+    void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+    void SetOkButtonLabel(); void SetFileNameLabel();
+    void GetResult(out IShellItem ppsi);
+  }
+  [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItem {
+    void BindToHandler(); void GetParent();
+    void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
+  }
+  public static string Pick(string title) {
+    var dlg = (IFileDialog)new FileOpenDialogRCW();
+    uint opt; dlg.GetOptions(out opt);
+    dlg.SetOptions(opt | 0x20u | 0x40u | 0x800u);
+    dlg.SetTitle(title);
+    int hr = dlg.Show(IntPtr.Zero);
+    if (hr != 0) return "";
+    IShellItem item; dlg.GetResult(out item);
+    string p; item.GetDisplayName(0x80058000u, out p);
+    return p;
+  }
+}
+'@
+Add-Type -TypeDefinition $cs
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$chosen = [V0idFolderPicker]::Pick('Selecione a pasta do projeto')
+if ($chosen) { Write-Output $chosen }`;
+        const b64 = Buffer.from(psScript, 'utf16le').toString('base64');
         const selected = await new Promise<string>((resolve) => {
-          exec(`powershell -Sta -NoProfile -Command "${psScript}"`, {
+          execFile('powershell.exe', ['-Sta', '-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', b64], {
             encoding: 'utf8',
-            timeout: 60000
+            timeout: 120000
           }, (err, stdout) => {
             if (err && !stdout) return resolve('');
             resolve((stdout || '').trim());
@@ -145,29 +185,42 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // 1.3 ACTION: LISTAR PASTAS RÁPIDAS SUGERIDAS DO COMPUTADOR DO USUÁRIO
+    // 1.3 ACTION: LISTAR PASTAS RÁPIDAS SUGERIDAS E DRIVES DO COMPUTADOR DO USUÁRIO
     if (req.method === 'GET' && req.query.action === 'quick_paths') {
       const os = await import('node:os');
       const home = os.homedir();
+      const drives: string[] = [];
+      for (let code = 67; code <= 90; code++) {
+        const drv = `${String.fromCharCode(code)}:\\`;
+        if (fs.existsSync(drv)) drives.push(drv);
+      }
       const candidates = [
         'C:\\Projetos',
         path.join(home, 'Projects'),
-        path.join(home, 'Documents'),
         path.join(home, 'Desktop'),
+        path.join(home, 'Documents'),
         path.join(home, 'Downloads'),
+        path.join(home, 'OneDrive'),
         'C:\\V0id',
-        'C:\\'
+        ...drives
       ];
+      const seen = new Set<string>();
       const valid: Array<{ name: string; path: string }> = [];
+      const addPath = (name: string, target: string) => {
+        const norm = target.toLowerCase();
+        if (seen.has(norm)) return;
+        seen.add(norm);
+        valid.push({ name, path: target });
+      };
       for (const p of candidates) {
         if (fs.existsSync(p)) {
-          valid.push({ name: path.basename(p) || p, path: p });
+          addPath(path.basename(p) || p, p);
           if (p === 'C:\\Projetos' || p.toLowerCase().endsWith('projects')) {
             try {
               const subs = fs.readdirSync(p, { withFileTypes: true });
               for (const s of subs) {
                 if (s.isDirectory() && !s.name.startsWith('.')) {
-                  valid.push({ name: `${s.name}`, path: path.join(p, s.name) });
+                  addPath(s.name, path.join(p, s.name));
                 }
               }
             } catch {}
@@ -254,19 +307,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         projectFolder = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
       }
 
-      let gitDiff = '';
-      try {
-        if (fs.existsSync(projectFolder)) {
-          gitDiff = execSync('git diff -U3', { cwd: projectFolder, encoding: 'utf8', timeout: 8000 });
-        }
-      } catch {}
-
       let snapshots: any[] = [];
+      let ensureGitFn: (() => any) | undefined;
       try {
         const dynamicImport = new Function('specifier', 'return import(specifier)');
         const toolsPath = pathToFileURL(path.resolve(process.cwd(), '../01_core_security/v0id-cli/tools.js')).href + `?t=${Date.now()}`;
-        const { listSnapshots } = await dynamicImport(toolsPath);
+        const { listSnapshots, ensureGitInPath } = await dynamicImport(toolsPath);
+        ensureGitFn = ensureGitInPath;
         snapshots = listSnapshots(20);
+      } catch {}
+
+      let gitDiff = '';
+      try {
+        ensureGitFn?.();
+        if (fs.existsSync(projectFolder)) {
+          gitDiff = execSync('git diff -U3', { cwd: projectFolder, encoding: 'utf8', timeout: 8000 });
+        }
       } catch {}
 
       return res.status(200).json({ success: true, snapshots, gitDiff, projectFolder });
