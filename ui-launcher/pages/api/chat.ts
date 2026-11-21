@@ -5,6 +5,9 @@ import { pathToFileURL } from 'node:url';
 // Bypass Next.js / Webpack static analysis for native external ESM modules
 const dynamicImport = new Function('specifier', 'return import(specifier)');
 
+const pendingApprovals: Map<string, (approved: boolean) => void> =
+  ((globalThis as any).__v0idPendingApprovals ??= new Map());
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const nexusPath = pathToFileURL(path.resolve(process.cwd(), '../03_chat_projects_nexus/nexus-db/nexus.js')).href;
 
@@ -72,6 +75,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
+  // 5. POST (action=approve): Aprova ou recusa comando arriscado pendente no loop ReAct
+  if (req.method === 'POST' && req.query.action === 'approve') {
+    const { approvalId, approved } = req.body || {};
+    const resolveFn = approvalId ? pendingApprovals.get(String(approvalId)) : undefined;
+    if (!resolveFn) {
+      return res.status(404).json({ success: false, error: 'Solicitação de aprovação expirada ou não encontrada.' });
+    }
+    pendingApprovals.delete(String(approvalId));
+    resolveFn(approved === true);
+    return res.status(200).json({ success: true, approvalId, approved: approved === true });
+  }
+
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
   const { message, project, toggles, session_id, attachments, chatMode, stream } = req.body;
@@ -81,8 +96,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const isStreaming = stream === true || req.headers.accept?.includes('text/event-stream');
   let isAborted = false;
+  let currentApprovalId: string | null = null;
   res.on('close', () => {
-    if (!res.writableEnded) isAborted = true;
+    if (!res.writableEnded) {
+      isAborted = true;
+      if (currentApprovalId) {
+        const cancelFn = pendingApprovals.get(currentApprovalId);
+        pendingApprovals.delete(currentApprovalId);
+        cancelFn?.(false);
+        currentApprovalId = null;
+      }
+    }
   });
 
   if (isStreaming) {
@@ -115,7 +139,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const agentPath = pathToFileURL(path.resolve(process.cwd(), '../01_core_security/v0id-cli/agent.js')).href + `?t=${Date.now()}`;
 
     const { OmniRouter, TOOL_DEFINITIONS } = await dynamicImport(omniRouterPath);
-    const { tools } = await dynamicImport(toolsPath);
+    const { tools, DANGEROUS_CMD, getRiskyCommandReason } = await dynamicImport(toolsPath);
     const { V0idAgent } = await dynamicImport(agentPath);
     const { nexus } = await dynamicImport(nexusPath);
 
@@ -619,6 +643,32 @@ Finalize convidando o usuário a dar o OK para você iniciar a execução.`;
               // Injeta automaticamente a imagem de referência anexada se for um pedido de edição/transformação
               if (!tc.args.imagePath && extractedImages.length > 0) {
                 tc.args.imagePath = extractedImages[0];
+              }
+            }
+            if (tc.tool === 'run_command') {
+              const cmdStr = String(tc.args?.command || tc.args?.cmd || '');
+              const riskyReason = !DANGEROUS_CMD?.test(cmdStr) ? getRiskyCommandReason?.(cmdStr) : null;
+              if (riskyReason) {
+                if (!isStreaming) {
+                  throw new Error(`APROVAÇÃO NECESSÁRIA (${riskyReason}): comando "${cmdStr}" exige confirmação do usuário no chat.`);
+                }
+                const approvalId = `apr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                currentApprovalId = approvalId;
+                emitEvent('approval_required', { approvalId, tool: 'run_command', command: cmdStr, reason: riskyReason });
+                const approved = await new Promise<boolean>((resolve) => {
+                  const timer = setTimeout(() => {
+                    pendingApprovals.delete(approvalId);
+                    resolve(false);
+                  }, 300000);
+                  pendingApprovals.set(approvalId, (ok: boolean) => {
+                    clearTimeout(timer);
+                    resolve(ok);
+                  });
+                });
+                currentApprovalId = null;
+                if (!approved) {
+                  throw new Error(`Ação recusada pelo usuário (${riskyReason}): "${cmdStr}". Não tente executar novamente sem permissão.`);
+                }
               }
             }
             const r = await tools[tc.tool](tc.args);

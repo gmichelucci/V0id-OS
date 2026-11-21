@@ -215,7 +215,7 @@ export default function ProjectFileTree({
   };
 
   return (
-    <aside className="w-80 border-l border-white/[0.08] bg-[#0d0d13] flex flex-col flex-shrink-0 h-full overflow-hidden">
+    <aside className="fixed inset-y-0 right-0 z-40 shadow-2xl xl:static xl:z-auto xl:shadow-none w-72 sm:w-80 xl:w-72 border-l border-white/[0.08] bg-[#0d0d13] flex flex-col flex-shrink-0 h-full overflow-hidden">
       {/* Cabeçalho */}
       <div className="h-12 px-3.5 border-b border-white/[0.08] flex items-center justify-between flex-shrink-0">
         <div className="min-w-0">

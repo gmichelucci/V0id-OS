@@ -74,7 +74,7 @@ const INITIAL_MCPS: McpAuditPlugin[] = [
   }
 ];
 
-export default function PluginsMcpAuditView({ activeProject }: { activeProject: string }) {
+export default function PluginsMcpAuditView({ activeProject, embedded = false }: { activeProject: string; embedded?: boolean }) {
   const [plugins, setPlugins] = useState<McpAuditPlugin[]>(INITIAL_MCPS);
   const [selectedPlugin, setSelectedPlugin] = useState<McpAuditPlugin | null>(INITIAL_MCPS[0]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -101,28 +101,30 @@ export default function PluginsMcpAuditView({ activeProject }: { activeProject: 
       )}
 
       {/* Header */}
-      <div className="h-14 border-b border-[#1c1c2a] px-6 flex items-center justify-between bg-[#07070e] flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <span className="text-xl">🔌</span>
-          <h2 className="text-sm font-extrabold text-white tracking-wide">
-            Plugins MCP — Auditoria de Integrações & Diagnóstico
-          </h2>
-          <span className="text-[10px] bg-purple-950 text-purple-300 border border-purple-800 px-2.5 py-0.5 rounded font-mono font-bold">
-            6 Servidores Registrados
-          </span>
-        </div>
+      {!embedded && (
+        <div className="min-h-[3.5rem] border-b border-[#1c1c2a] px-6 py-2 flex flex-wrap items-center justify-between gap-2 bg-[#07070e] flex-shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="text-xl shrink-0">🔌</span>
+            <h2 className="text-sm font-extrabold text-white tracking-wide truncate">
+              Plugins MCP — Auditoria de Integrações & Diagnóstico
+            </h2>
+            <span className="text-[10px] bg-purple-950 text-purple-300 border border-purple-800 px-2.5 py-0.5 rounded font-mono font-bold shrink-0">
+              {plugins.length} Servidores Registrados
+            </span>
+          </div>
 
-        <div className="flex items-center gap-2 text-xs text-gray-400 font-mono">
-          <span>Consumo de Memória: <strong className="text-emerald-400">198 MB</strong></span>
-          <span>•</span>
-          <span className="text-emerald-400 font-bold">Zero Conflitos</span>
+          <div className="flex items-center gap-2 text-xs text-gray-400 font-mono shrink-0">
+            <span>Consumo de Memória: <strong className="text-emerald-400">198 MB</strong></span>
+            <span>•</span>
+            <span className="text-emerald-400 font-bold">Zero Conflitos</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Grid: Lista de Plugins à Esquerda + Detalhes e Ferramentas à Direita */}
-      <div className="flex-1 flex overflow-hidden min-h-0">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
         {/* Coluna Esquerda: Lista de Plugins */}
-        <div className="w-96 border-r border-[#181824] bg-[#05050a] p-4 flex flex-col overflow-y-auto flex-shrink-0 space-y-3">
+        <div className="w-full lg:w-72 max-h-52 lg:max-h-none border-b lg:border-b-0 lg:border-r border-[#181824] bg-[#05050a] p-3 flex flex-col overflow-y-auto flex-shrink-0 space-y-2.5">
           {plugins.map(p => (
             <div
               key={p.id}
@@ -156,22 +158,22 @@ export default function PluginsMcpAuditView({ activeProject }: { activeProject: 
         <div className="flex-1 flex flex-col p-6 overflow-y-auto bg-[#040408]">
           {selectedPlugin ? (
             <div className="max-w-4xl space-y-6">
-              <div className="flex items-center justify-between pb-4 border-b border-[#1c1c2a]">
-                <div>
-                  <h1 className="text-base font-extrabold text-white">{selectedPlugin.name}</h1>
-                  <p className="text-xs text-gray-400 font-mono mt-0.5">{selectedPlugin.origin}</p>
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#1c1c2a]">
+                <div className="min-w-0">
+                  <h1 className="text-base font-extrabold text-white truncate">{selectedPlugin.name}</h1>
+                  <p className="text-xs text-gray-400 font-mono mt-0.5 truncate">{selectedPlugin.origin}</p>
                 </div>
                 <button
                   onClick={() => handleUninstall(selectedPlugin.id)}
-                  className="bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-800/40 text-xs font-bold px-4 py-2 rounded-xl transition flex items-center gap-1.5"
+                  className="bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-800/40 text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <span>🗑️</span>
-                  <span>Desinstalar / Excluir Plugin</span>
+                  <span>Desinstalar</span>
                 </button>
               </div>
 
               {/* Métricas de Diagnóstico */}
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="bg-[#0b0b14] border border-[#1e1e30] rounded-2xl p-4">
                   <span className="text-[10px] text-gray-400 uppercase font-bold block mb-1">Consumo de RAM</span>
                   <p className="text-sm font-bold text-emerald-400 font-mono">{selectedPlugin.ram}</p>

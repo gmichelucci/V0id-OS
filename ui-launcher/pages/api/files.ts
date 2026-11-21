@@ -29,7 +29,7 @@ const TEXT_EXTS = new Set([
 
 function getProjectFolder(id: string): string | null {
   const cleanId = String(id || 'global').toLowerCase().trim();
-  if (cleanId === 'global') {
+  if (cleanId === 'global' || cleanId === 'geral') {
     return null;
   }
   if (cleanId === 'v0id') {
@@ -95,7 +95,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const projDir = getProjectFolder(projectId);
 
     if (!projDir) {
-      if (projectId === 'global') {
+      if (projectId === 'global' || projectId === 'geral') {
         return res.status(200).json({
           success: true,
           files: [],

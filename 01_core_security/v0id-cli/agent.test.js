@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tools, compressOutput, DANGEROUS_CMD } from './tools.js';
+import { tools, compressOutput, DANGEROUS_CMD, getRiskyCommandReason, pruneOldScreenshots } from './tools.js';
 import { V0idAgent } from './agent.js';
 import { V0idWSServer } from './ws_server.js';
 import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
@@ -46,6 +46,24 @@ for (const bad of ['format C:', 'Format-Volume -DriveLetter C', 'Remove-Item C:\
 for (const ok of ['git status', 'rm -rf node_modules', 'del C:\\V0id\\tmp\\a.txt', 'git push origin main', 'npm run format']) {
   assert(!DANGEROUS_CMD.test(ok), `guard não deveria bloquear: ${ok}`);
 }
+
+// b7) comandos arriscados pedem confirmação interativa, comandos seguros passam direto
+for (const risky of ['rm -rf dist', 'Remove-Item foo.txt', 'git push origin main', 'git reset --hard HEAD~1', 'npm install lodash', 'pip install requests', 'taskkill /PID 9999']) {
+  assert(getRiskyCommandReason(risky), `deveria pedir confirmação: ${risky}`);
+}
+for (const safe of ['git status --short', 'git diff', 'npm test', 'npm run build', 'node -v', 'dir']) {
+  assert.strictEqual(getRiskyCommandReason(safe), null, `não deveria pedir confirmação: ${safe}`);
+}
+
+// b8) limpeza automática de screenshots antigos mantém os N mais recentes e ignora outros arquivos
+const tmpShotsDir = path.resolve(process.cwd(), 'tmp_shots_test_' + Date.now());
+fs.mkdirSync(tmpShotsDir, { recursive: true });
+for (let i = 1; i <= 5; i++) fs.writeFileSync(path.join(tmpShotsDir, `shot_1000${i}.png`), 'x');
+fs.writeFileSync(path.join(tmpShotsDir, 'img_keep.png'), 'x');
+pruneOldScreenshots(tmpShotsDir, 2);
+const remainingShots = fs.readdirSync(tmpShotsDir).sort();
+assert.deepStrictEqual(remainingShots, ['img_keep.png', 'shot_10004.png', 'shot_10005.png'], 'pruneOldScreenshots deve manter apenas os 2 mais recentes + outros arquivos');
+fs.rmSync(tmpShotsDir, { recursive: true, force: true });
 
 // c) list_dir
 const dirList = tools.list_dir({ dir: '.' });

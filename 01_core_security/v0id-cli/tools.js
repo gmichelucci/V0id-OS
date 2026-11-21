@@ -122,6 +122,28 @@ export const DANGEROUS_CMD = new RegExp([
   String.raw`\bgit\s+push\b[^|;&]*\s(--force|-f)\b`
 ].join('|'), 'i');
 
+// Comandos com efeitos colaterais relevantes (apagar arquivos, git push/reset, instalar pacotes, matar processos)
+export function getRiskyCommandReason(cmd) {
+  if (!cmd || typeof cmd !== 'string') return null;
+  if (/\b(remove-item|rm|del|rd|rmdir|erase|unlink)\b/i.test(cmd)) return 'Apagar arquivos ou pastas';
+  if (/\bgit\s+(push|reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--|branch\s+-D)\b/i.test(cmd)) return 'Alteração remota ou destrutiva no Git';
+  if (/\b(npm|pnpm|yarn)\s+(install|i|add|uninstall|remove)\b|\b(pip|pip3)\s+(install|uninstall)\b|\b(winget|choco|scoop)\s+(install|uninstall|upgrade)\b/i.test(cmd)) return 'Instalar ou remover pacotes';
+  if (/\b(taskkill|stop-process)\b/i.test(cmd)) return 'Encerrar processo do sistema';
+  return null;
+}
+
+export function pruneOldScreenshots(dir, maxKeep = 20) {
+  try {
+    const shots = fs.readdirSync(dir)
+      .filter(f => /^shot_\d+\.png$/.test(f))
+      .sort()
+      .reverse();
+    for (const old of shots.slice(maxKeep)) {
+      try { fs.unlinkSync(path.join(dir, old)); } catch {}
+    }
+  } catch {}
+}
+
 export function htmlToText(html) {
   return String(html)
     .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
@@ -792,6 +814,7 @@ export const tools = {
     const file = path.join(dir, name);
     await execFileAsync(exe, [...base, `--screenshot=${file}`, url], { timeout: 40000 });
     if (!fs.existsSync(file)) throw new Error(`browser: screenshot falhou para ${url}`);
+    pruneOldScreenshots(dir, 20);
     return `OK: screenshot de ${url} (${width}x${height}) — a imagem foi anexada para você analisar visualmente.\n[IMAGE_PATH:${file}]\n![screenshot](/generated/${name})`;
   },
 

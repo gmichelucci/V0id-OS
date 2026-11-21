@@ -117,11 +117,12 @@ export default function GlobalChatView({
   projectId?: string;
   onBackToLauncher?: () => void;
 }) {
-  const initialSlug = projectId && projectId !== 'global'
-    ? projectId
-    : (activeProject && !activeProject.includes('(')
-      ? activeProject.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
-      : 'global');
+  const normalizedActive = activeProject && !activeProject.includes('(')
+    ? activeProject.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+    : 'global';
+  const initialSlug = projectId
+    ? projectId.toLowerCase()
+    : (normalizedActive === 'geral' ? 'global' : normalizedActive);
 
   const [activeView, setActiveView] = useState<'chat' | 'customizations' | 'automations'>('chat');
   const [customTab, setCustomTab] = useState<'rules' | 'plugins'>('rules');
@@ -191,6 +192,12 @@ export default function GlobalChatView({
     result?: any;
     error?: string;
   }>>([]);
+  const [pendingApproval, setPendingApproval] = useState<{
+    approvalId: string;
+    tool: string;
+    command: string;
+    reason: string;
+  } | null>(null);
 
   // Toggles / Regras persistidos
   const [toggles, setToggles] = useState(DEFAULT_TOGGLES);
@@ -341,7 +348,7 @@ export default function GlobalChatView({
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
-  }, [messages, isThinking, liveToolSteps]);
+  }, [messages, isThinking, liveToolSteps, pendingApproval]);
 
   const selectSession = async (sess: ChatSession) => {
     const slug = (sess.project_id || 'global').toLowerCase();
@@ -805,7 +812,10 @@ export default function GlobalChatView({
 
             if (eventName === 'tool_start') {
               setLiveToolSteps(prev => [...prev, { tool: dataObj.tool, args: dataObj.args, status: 'running' }]);
+            } else if (eventName === 'approval_required') {
+              setPendingApproval(dataObj);
             } else if (eventName === 'tool_end') {
+              setPendingApproval(null);
               setLiveToolSteps(prev => {
                 const copy = [...prev];
                 const lastIdx = copy.map(t => t.tool).lastIndexOf(dataObj.tool);
@@ -884,8 +894,22 @@ export default function GlobalChatView({
     } finally {
       setIsThinking(false);
       setLiveToolSteps([]);
+      setPendingApproval(null);
       abortControllerRef.current = null;
     }
+  };
+
+  const handleApprovalDecision = async (approved: boolean) => {
+    if (!pendingApproval) return;
+    const id = pendingApproval.approvalId;
+    setPendingApproval(null);
+    try {
+      await fetch('/api/chat?action=approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approvalId: id, approved })
+      });
+    } catch {}
   };
 
   const handleRegenerate = async () => {
@@ -983,8 +1007,8 @@ export default function GlobalChatView({
 
       {/* Modal Abrir Pasta / Adicionar Projeto */}
       {linkModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111118] border border-white/[0.1] rounded-2xl w-full max-w-2xl p-5 shadow-2xl space-y-4 max-h-[88vh] flex flex-col">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-[#111118] border border-white/[0.1] rounded-2xl w-full max-w-2xl p-4 sm:p-5 shadow-2xl space-y-3 max-h-[92vh] overflow-y-auto flex flex-col my-auto">
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3 shrink-0">
               <div>
                 <h3 className="text-sm font-semibold text-white">Abrir Pasta do Computador</h3>
@@ -1027,7 +1051,7 @@ export default function GlobalChatView({
             )}
 
             {exploredDir && (
-              <div className="flex-1 min-h-[160px] overflow-hidden flex flex-col bg-[#0a0a10] border border-white/[0.08] rounded-xl p-3">
+              <div className="min-h-[120px] max-h-48 overflow-hidden flex flex-col bg-[#0a0a10] border border-white/[0.08] rounded-xl p-3 shrink-0">
                 <div className="flex items-center justify-between pb-2 border-b border-white/[0.06] text-xs">
                   <div className="flex items-center gap-2 truncate min-w-0">
                     {exploredDir.parentPath && (
@@ -1347,13 +1371,13 @@ export default function GlobalChatView({
       <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {activeView === 'customizations' && (
           <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[#0a0a0f]">
-            <header className="h-12 px-5 border-b border-white/[0.08] flex items-center justify-between shrink-0 bg-[#0d0d13]">
-              <div className="flex items-center gap-3">
+            <header className="min-h-[3rem] px-4 py-1.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 shrink-0 bg-[#0d0d13]">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 {!sidebarOpen && (
                   <button type="button" onClick={() => setSidebarOpen(true)} className="text-gray-400 hover:text-white p-1 cursor-pointer">◧</button>
                 )}
-                <h2 className="text-sm font-semibold text-white">Customizações — Regras & Plugins</h2>
-                <div className="flex bg-[#15151f] p-0.5 rounded-lg border border-white/[0.06] ml-2">
+                <h2 className="text-sm font-semibold text-white">Customizações</h2>
+                <div className="flex bg-[#15151f] p-0.5 rounded-lg border border-white/[0.06]">
                   <button
                     type="button"
                     onClick={() => setCustomTab('rules')}
@@ -1418,7 +1442,7 @@ export default function GlobalChatView({
               </div>
             ) : (
               <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-                <PluginsMcpAuditView activeProject={currentProjectObj.name} />
+                <PluginsMcpAuditView activeProject={currentProjectObj.name} embedded />
               </div>
             )}
           </div>
@@ -1450,19 +1474,19 @@ export default function GlobalChatView({
         {activeView === 'chat' && (
           <>
             {/* Top Bar Única e Limpa (48px) */}
-            <header className="h-12 px-4 border-b border-white/[0.08] bg-[#0d0d13] flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <header className="h-12 px-3 sm:px-4 border-b border-white/[0.08] bg-[#0d0d13] flex items-center justify-between gap-2 overflow-hidden shrink-0">
+              <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
                 {!sidebarOpen && (
                   <button
                     type="button"
                     onClick={() => setSidebarOpen(true)}
                     title="Abrir barra lateral"
-                    className="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-white/[0.06] text-xs cursor-pointer"
+                    className="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-white/[0.06] text-xs cursor-pointer shrink-0"
                   >
                     ◧
                   </button>
                 )}
-                <span className="text-xs font-semibold text-gray-100 truncate max-w-[260px]">
+                <span className="text-xs font-semibold text-gray-100 truncate">
                   {activeSessionObj?.title || (selectedProjectId === 'global' ? 'Chat Normal' : currentProjectObj.name)}
                 </span>
                 {selectedProjectId !== 'global' && (
@@ -1470,7 +1494,7 @@ export default function GlobalChatView({
                     type="button"
                     onClick={() => handleOpenFolderInExplorer()}
                     title={currentProjectObj.folderPath || 'Abrir pasta no Windows Explorer'}
-                    className="text-[11px] bg-white/[0.05] hover:bg-white/[0.1] text-gray-300 border border-white/[0.08] px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer max-w-[260px]"
+                    className="hidden xl:flex text-[11px] bg-white/[0.05] hover:bg-white/[0.1] text-gray-300 border border-white/[0.08] px-2.5 py-1 rounded-lg items-center gap-1.5 cursor-pointer max-w-[220px] shrink-0"
                   >
                     <span>📁</span>
                     <span className="font-mono text-[10px] truncate">{currentProjectObj.folderPath || currentProjectObj.name}</span>
@@ -1664,7 +1688,38 @@ export default function GlobalChatView({
                     </div>
                   )}
 
-                  {isThinking && liveToolSteps.length === 0 && (
+                  {pendingApproval && (
+                    <div className="rounded-xl border border-amber-500/45 bg-[#191512] p-3.5 space-y-2.5 shadow-xl">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-amber-300 flex items-center gap-1.5">
+                          <span>⚠️</span>
+                          <span>Confirmação necessária — {pendingApproval.reason}</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-gray-500">{pendingApproval.tool}</span>
+                      </div>
+                      <pre className="bg-[#0b0b10] border border-white/[0.08] rounded-lg px-3 py-2 text-[11px] font-mono text-amber-100 whitespace-pre-wrap break-all">
+                        {pendingApproval.command}
+                      </pre>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleApprovalDecision(false)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.06] hover:bg-rose-500/20 text-gray-300 hover:text-rose-200 border border-white/[0.08] cursor-pointer transition"
+                        >
+                          Recusar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleApprovalDecision(true)}
+                          className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white cursor-pointer transition"
+                        >
+                          Aprovar e Executar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isThinking && liveToolSteps.length === 0 && !pendingApproval && (
                     <div className="flex items-center gap-2 text-xs text-gray-400">
                       <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
                       <span>Pensando...</span>
