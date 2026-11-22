@@ -1,6 +1,13 @@
 @echo off
+setlocal
 title V0id OS - Sovereign Autonomous Developer Desktop
 cd /d "%~dp0ui-launcher"
+
+set "NODE_EXE=node"
+where node >nul 2>nul
+if errorlevel 1 (
+    if exist "%USERPROFILE%\.local\node\node.exe" set "NODE_EXE=%USERPROFILE%\.local\node\node.exe"
+)
 
 set "BROWSER_APP="
 if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "BROWSER_APP=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
@@ -8,32 +15,27 @@ if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "BROWSER_APP
 if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "BROWSER_APP=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" set "BROWSER_APP=%LocalAppData%\Google\Chrome\Application\chrome.exe"
 
-rem Check if port 3000 is already active
-netstat -ano | findstr :3000 | findstr LISTENING >nul
-if %errorlevel% equ 0 (
-    echo =========================================================================
-    echo   V0ID OS - SISTEMA OPERACIONAL ATIVO NA PORTA 3000
-    echo =========================================================================
-    echo   Abrindo janela nativa do aplicativo...
-    echo =========================================================================
-    if defined BROWSER_APP (
-        start "" "%BROWSER_APP%" --app="http://localhost:3000" --name="V0id OS"
-    ) else (
-        start http://localhost:3000
-    )
-    exit /b 0
-)
+rem Se a porta 3000 ja estiver ativa, apenas abre a janela do app
+netstat -ano | findstr /R ":3000  *.*LISTENING" >nul
+if not errorlevel 1 goto :open_now
 
-cls
 echo =========================================================================
-echo   V0ID OS - INICIANDO APLICATIVO NATIVO DESKTOP...
+echo   V0ID OS - INICIANDO APLICATIVO DESKTOP...
 echo   URL: http://localhost:3000
 echo =========================================================================
 
-if defined BROWSER_APP (
-    start "" cmd /c "timeout /t 3 /nobreak >nul & start \"\" \"%BROWSER_APP%\" --app=\"http://localhost:3000\" --name=\"V0id OS\""
-) else (
-    start "" cmd /c "timeout /t 3 /nobreak >nul & start http://localhost:3000"
-)
+rem Aguarda a porta 3000 ficar pronta antes de abrir a janela (sem timeout /t nem aspas quebradas)
+start "" /b powershell.exe -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 120;$i++){ try{ $t=New-Object Net.Sockets.TcpClient; $t.Connect('localhost',3000); $t.Close(); break }catch{}; Start-Sleep -Milliseconds 500 }; $b=$env:BROWSER_APP; if($b -and (Test-Path $b)){ Start-Process -FilePath $b -ArgumentList '--app=http://localhost:3000' } else { Start-Process 'http://localhost:3000' }"
 
-node node_modules\next\dist\bin\next dev -p 3000
+"%NODE_EXE%" node_modules\next\dist\bin\next dev -p 3000
+exit /b %errorlevel%
+
+:open_now
+echo V0id OS ja esta rodando na porta 3000. Abrindo janela...
+if not defined BROWSER_APP goto :open_default
+start "" "%BROWSER_APP%" --app=http://localhost:3000
+exit /b 0
+
+:open_default
+start "" http://localhost:3000
+exit /b 0
