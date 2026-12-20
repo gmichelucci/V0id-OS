@@ -1,17 +1,17 @@
 # Graph Report - V0id  (2026-12-20)
 
 ## Corpus Check
-- 83 files · ~168,861 words
+- 83 files · ~170,409 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 21 file(s) not represented in the graph (top: .bat 6, (none) 4, .ico 3)
 
 ## Summary
-- 559 nodes · 868 edges · 40 communities (32 shown, 8 thin omitted)
+- 564 nodes · 885 edges · 41 communities (30 shown, 11 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 11 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `a4a0829c`
+- Built from commit: `1ae24398`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -37,10 +37,10 @@
 - INTERACTIVE_TEST_REPORT.md
 - SCENES_INDEX.md
 - v0id_engine.cpp
-- cli.js
+- V0idAgent
 - BlackHoleIcon
 - tools.js
-- EdgeCDPClient
+- flow_client.js
 - setup.js
 - ref_node_fs
 - ref_node_child_process
@@ -52,6 +52,7 @@
 - projects.ts
 - index.tsx
 - system.ts
+- V0idWSServer
 - ref_node_url
 
 ## God Nodes (most connected - your core abstractions)
@@ -81,7 +82,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (40 total, 8 thin omitted)
+## Communities (41 total, 11 thin omitted)
 
 ### Community 0 - "agent.test.js"
 Cohesion: 0.08
@@ -92,8 +93,8 @@ Cohesion: 0.11
 Nodes (23): IntegratedTerminalDrawer(), IntegratedTerminalDrawerProps, isTableSeparator(), MarkdownRenderer(), MarkdownRendererProps, parseTableRow(), renderInline(), AttachedFile (+15 more)
 
 ### Community 3 - "index.js"
-Cohesion: 0.11
-Nodes (22): loadEnv(), Gatekeeper, findRes, gatekeeper, logs, providers, rle, router (+14 more)
+Cohesion: 0.09
+Nodes (29): loadEnv(), Gatekeeper, findRes, gatekeeper, logs, mockServer, providers, rle (+21 more)
 
 ### Community 4 - "package.json"
 Cohesion: 0.10
@@ -101,7 +102,7 @@ Nodes (19): bin, v0id, dependencies, ws, description, name, scripts, capture (+1
 
 ### Community 5 - "next"
 Cohesion: 0.07
-Nodes (13): next, config, getRecentLogs(), handler(), isLoopRunning(), LOG_FILE, PID_FILE, RUNNER_LOG (+5 more)
+Nodes (15): next, config, getRecentLogs(), handler(), isLoopRunning(), LOG_FILE, PID_FILE, RUNNER_LOG (+7 more)
 
 ### Community 6 - "🌑 V0ID OS — BLUEPRINT MESTRE & ESPECIFICAÇÃO OFICIAL (v4.0 FINAL)"
 Cohesion: 0.22
@@ -135,21 +136,13 @@ Nodes (15): compilerOptions, allowJs, esModuleInterop, incremental, isolatedModu
 Cohesion: 0.14
 Nodes (5): optimize_and_export(), parse_args(), V0ID_OT_ExportGameModel, V0ID_OT_ExportOmniMediaRender, V0ID_PT_MainPanel
 
-### Community 17 - "GoogleFlowBridge"
-Cohesion: 0.24
-Nodes (4): EDGE_PATHS, flowBridge, GoogleFlowBridge, PROFILE_DIR
-
 ### Community 18 - "V0ID OS"
 Cohesion: 0.08
 Nodes (24): 🔒 Arquitetura de Privacidade & Zero-Leak, 🎨 Catálogo dos 14 Estúdios de Produção, 🛠️ Comandos de Desenvolvimento & Testes, 🔑 Configuração de Modelos e Chaves (OmniRoute), 🛠️ Developer Commands & Test Suites, 🌟 Key Features & Architectural Highlights, 📄 License, 🔑 OmniRoute Model Routing & Free Tiers (+16 more)
 
 ### Community 19 - "v0id_token_budget_loop.mjs"
-Cohesion: 0.23
-Nodes (13): runSelfHealing(), runValidation(), STUDIO_COMPONENT_MAP, appendLog(), LOG_FILE, logLive(), main(), PID_FILE (+5 more)
-
-### Community 24 - "cli.js"
-Cohesion: 0.15
-Nodes (6): V0idAgent, agent, rl, wsServer, V0idWSServer, ws
+Cohesion: 0.17
+Nodes (16): runSelfHealing(), runValidation(), STUDIO_COMPONENT_MAP, captureAllScenes(), EdgeCDPClient, runInteractiveTest(), appendLog(), LOG_FILE (+8 more)
 
 ### Community 25 - "BlackHoleIcon"
 Cohesion: 0.21
@@ -159,9 +152,9 @@ Nodes (10): BlackHoleIcon(), BlackHoleIconProps, AutoForgeView(), FORGE_TOOLS, T
 Cohesion: 0.11
 Nodes (10): BROWSER_PATHS, compressOutput(), createSnapshot(), DANGEROUS_CMD, execFileAsync, getActiveProjectRoot(), getRiskyCommandReason(), pruneOldScreenshots() (+2 more)
 
-### Community 27 - "EdgeCDPClient"
-Cohesion: 0.53
-Nodes (3): captureAllScenes(), EdgeCDPClient, runInteractiveTest()
+### Community 27 - "flow_client.js"
+Cohesion: 0.33
+Nodes (4): EDGE_PATHS, flowBridge, PROFILE_DIR, ws
 
 ### Community 28 - "setup.js"
 Cohesion: 0.25
@@ -192,8 +185,8 @@ Cohesion: 0.32
 Nodes (7): buildTree(), formatSize(), PreviewState, ProjectFileTree(), ProjectFileTreeProps, RepoFileItem, TreeNode
 
 ### Community 35 - "nexus.js"
-Cohesion: 0.20
-Nodes (8): tools, DB_PATH, __dirname, nexus, foundHistory, hibState, nextTask, projs
+Cohesion: 0.21
+Nodes (7): DB_PATH, __dirname, nexus, foundHistory, hibState, nextTask, projs
 
 ### Community 36 - "projects.ts"
 Cohesion: 0.33
@@ -208,28 +201,28 @@ Cohesion: 0.33
 Nodes (5): DB_PATH, ENV_PATH, getProjectFolder(), handler(), SOUL_PATH
 
 ### Community 40 - "ref_node_url"
-Cohesion: 0.32
-Nodes (5): dynamicImport, handler(), appendLog(), LOG_FILE, runEvolutionCycle()
+Cohesion: 0.50
+Nodes (3): appendLog(), LOG_FILE, runEvolutionCycle()
 
 ## Knowledge Gaps
 - **10 isolated node(s):** `speed`, `@remotion/cli`, `react-dom`, `remotion`, `@types/node` (+5 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 319 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **8 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 321 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **11 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `next` connect `next` to `files.ts`, `projects.ts`, `system.ts`, `ref_node_url`, `ui-launcher/package.json`, `BlackHoleIcon`, `ref_node_child_process`?**
+- **Why does `next` connect `next` to `files.ts`, `projects.ts`, `system.ts`, `ui-launcher/package.json`, `BlackHoleIcon`, `ref_node_child_process`?**
   _High betweenness centrality (0.277) - this node is a cross-community bridge._
 - **What connects `speed`, `@remotion/cli`, `react-dom` to the rest of the system?**
   _10 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `agent.test.js` be split into smaller, more focused modules?**
   _Cohesion score 0.07692307692307693 - nodes in this community are weakly interconnected._
 - **Why does `react` connect `StudioView.tsx` to `GlobalChatView.tsx`, `ProjectFileTree.tsx`, `index.tsx`, `next`, `ui-launcher/package.json`, `BlackHoleIcon`?**
-  _High betweenness centrality (0.148) - this node is a cross-community bridge._
+  _High betweenness centrality (0.147) - this node is a cross-community bridge._
 - **Should `GlobalChatView.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.10846560846560846 - nodes in this community are weakly interconnected._
 - **Why does `NexusDB` connect `NexusDB` to `nexus.js`?**
-  _High betweenness centrality (0.072) - this node is a cross-community bridge._
+  _High betweenness centrality (0.071) - this node is a cross-community bridge._
 - **Should `NexusDB` be split into smaller, more focused modules?**
   _Cohesion score 0.07936507936507936 - nodes in this community are weakly interconnected._

@@ -1,6 +1,6 @@
 // OmniRouter - Multi-LLM Automatic Rotation with Rate-Limit Hibernation Engine
 import { loadEnv } from './env_loader.js';
-import { callGemini, callOpenAICompatible, callAgyCli, callJules, isAgyAvailable, RateLimitError } from './providers.js';
+import { callGemini, callOpenAICompatible, callAgyCli, callJules, isAgyAvailable, discoverLocalModels, normalizeOpenAIBaseUrl, isLocalOrLanUrl, RateLimitError } from './providers.js';
 import { Gatekeeper } from './gatekeeper.js';
 import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
 
@@ -193,14 +193,33 @@ export class OmniRouter {
       });
     }
 
+    // =========================================================================
+    // 5º TIER OFFLINE / LOCAL (.env LOCAL_AI_MODEL ou OLLAMA_MODEL)
+    // =========================================================================
+    const envLocalModel = process.env.LOCAL_AI_MODEL || process.env.OLLAMA_MODEL;
+    const envLocalUrl = normalizeOpenAIBaseUrl(process.env.LOCAL_AI_URL || process.env.OLLAMA_URL || 'http://127.0.0.1:11434/v1');
+    const localCandidates = [];
+    if (envLocalModel && isLocalOrLanUrl(envLocalUrl)) {
+      localCandidates.push({
+        id: `local_env_${envLocalModel}`,
+        name: `IA Local (${envLocalModel})`,
+        tier: 5,
+        type: 'openai_compatible',
+        baseUrl: envLocalUrl,
+        key: process.env.LOCAL_AI_KEY || '',
+        model: envLocalModel,
+        timeoutMs: 180000
+      });
+    }
+
     // Classificação de complexidade dita a prioridade da fila:
     // Se for moderada/conversacional: Flash & 120B vêm antes para resposta instantânea com muitos tokens.
     // Se for complexa (código/sistema): Elite vem primeiro.
     let list = [];
     if (options.complexity === 'moderate' || options.fastResponse) {
-      list = [...fastFlashCandidates, ...ultraSpeed120bCandidates, ...eliteCandidates, ...openRouterFreeCandidates];
+      list = [...fastFlashCandidates, ...ultraSpeed120bCandidates, ...eliteCandidates, ...openRouterFreeCandidates, ...localCandidates];
     } else {
-      list = [...eliteCandidates, ...fastFlashCandidates, ...ultraSpeed120bCandidates, ...openRouterFreeCandidates];
+      list = [...eliteCandidates, ...fastFlashCandidates, ...ultraSpeed120bCandidates, ...openRouterFreeCandidates, ...localCandidates];
     }
 
     // Se requisição inclui imagens (visão computacional), roteia apenas para modelos com suporte a visão
@@ -229,7 +248,8 @@ export class OmniRouter {
       const mergedOptions = {
         ...options,
         supportsNativeTools: provider.supportsNativeTools !== false,
-        supportsVision: provider.supportsVision === true
+        supportsVision: provider.supportsVision === true,
+        timeoutMs: provider.timeoutMs || options.timeoutMs
       };
       return await callOpenAICompatible(provider.name, provider.baseUrl, provider.key, provider.model, systemPrompt, prompt, mergedOptions);
     }
@@ -241,7 +261,7 @@ export class OmniRouter {
     let compiledPrompt = userPrompt;
     let detectedComplexity = options.complexity || 'complex';
 
-    if (options.promptImprover !== false) {
+    if (options.promptImprover !== false && options.chatMode !== 'local_ai') {
       const gateResult = await this.gatekeeper.process(userPrompt, this.activeProject, options);
       detectedComplexity = gateResult.complexity;
 
@@ -286,6 +306,39 @@ Responda em português natural, fluido, articulado e incrivelmente inteligente (
           type: 'jules',
           model: 'jules-cloud'
         }];
+      } else if (options.chatMode === 'local_ai') {
+        const chosen = options.localModel;
+        if (chosen && chosen.baseUrl && chosen.model && isLocalOrLanUrl(chosen.baseUrl)) {
+          activeCandidates = [{
+            id: `local_${chosen.model}`,
+            name: `${chosen.engine || 'IA Local'} (${chosen.model})`,
+            tier: 'local',
+            type: 'openai_compatible',
+            baseUrl: normalizeOpenAIBaseUrl(chosen.baseUrl),
+            key: process.env.LOCAL_AI_KEY || '',
+            model: chosen.model,
+            supportsVision: chosen.supportsVision === true,
+            timeoutMs: 180000
+          }];
+        } else {
+          const discovered = await discoverLocalModels(options.localBaseUrl);
+          if (discovered.models.length > 0) {
+            const first = discovered.models[0];
+            activeCandidates = [{
+              id: `local_${first.model}`,
+              name: `${first.engine} (${first.model})`,
+              tier: 'local',
+              type: 'openai_compatible',
+              baseUrl: first.baseUrl,
+              key: process.env.LOCAL_AI_KEY || '',
+              model: first.model,
+              supportsVision: first.supportsVision,
+              timeoutMs: 180000
+            }];
+          } else {
+            throw new Error('Nenhum modelo de IA local detectado (Ollama :11434, LM Studio :1234 ou llama.cpp :8080). Inicie o Ollama (`ollama serve` e `ollama pull qwen2.5-coder:7b`) ou ative o Local Server no LM Studio, ou configure a URL em Customizações.');
+          }
+        }
       } else {
         const providers = this.getAvailableProviders(routerOptions);
 

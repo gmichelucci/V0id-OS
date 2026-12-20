@@ -12,27 +12,27 @@
     "semantic_hash": ""
   },
   "01_core_security/omni-router/index.js": {
-    "mtime": 1792908526.1803474,
-    "seen": 1792908751.7471597,
-    "ast_hash": "493b90c77f3d17b32576c0671c981eff",
+    "mtime": 1797787261.0785832,
+    "seen": 1797787491.794308,
+    "ast_hash": "2dfda18e401f9c57f64603c8bd26d619",
     "semantic_hash": ""
   },
   "01_core_security/omni-router/omni_router.test.js": {
-    "mtime": 1793453402.7878816,
-    "seen": 1793454349.971209,
-    "ast_hash": "9a1ad485613ff38e6c392ad18d59992c",
+    "mtime": 1797787420.6670473,
+    "seen": 1797787491.794308,
+    "ast_hash": "21bd81cd57e4009e5b89114766f2dc4a",
     "semantic_hash": ""
   },
   "01_core_security/omni-router/providers.js": {
-    "mtime": 1794516125.613525,
-    "seen": 1794516142.4055495,
-    "ast_hash": "8c02c6994777685b9a032571a9bcd7a1",
+    "mtime": 1797787346.8305757,
+    "seen": 1797787491.794308,
+    "ast_hash": "d5d851ab45c452694787ce849b8333b4",
     "semantic_hash": ""
   },
   "01_core_security/omni-router/router.js": {
-    "mtime": 1794506806.316279,
-    "seen": 1794506946.0711963,
-    "ast_hash": "a737a889502d0a2c3b33cd4c32e3b812",
+    "mtime": 1797787347.3015168,
+    "seen": 1797787491.794308,
+    "ast_hash": "d7b39fade1154c6ced906a1da6b5e1a6",
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/agent.js": {
@@ -156,9 +156,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/chat.ts": {
-    "mtime": 1795286710.201344,
-    "seen": 1795287430.367887,
-    "ast_hash": "eb604f0af7dbcd4f9159a2d6bede7d59",
+    "mtime": 1797787348.7066135,
+    "seen": 1797787491.794308,
+    "ast_hash": "8915eb76dc8ba4d94c70aff490f7d935",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/files.ts": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/projects.ts": {
-    "mtime": 1795036339.1714368,
-    "seen": 1795036733.9146957,
-    "ast_hash": "b9cd53db29b50775fac30751c03bfb73",
+    "mtime": 1797787347.8162694,
+    "seen": 1797787491.794308,
+    "ast_hash": "23864c2682a3d33d02dc73e6b033a3f1",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/system.ts": {
@@ -216,9 +216,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/GlobalChatView.tsx": {
-    "mtime": 1795287236.8626778,
-    "seen": 1795287430.367887,
-    "ast_hash": "a8f84a21a11e1b827560d22379aeb8cd",
+    "mtime": 1797787420.2071364,
+    "seen": 1797787491.794308,
+    "ast_hash": "415f6a781218917da13d35345b56f58a",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/PluginsRulesView.tsx": {

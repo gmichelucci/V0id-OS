@@ -398,6 +398,20 @@ if ($chosen) { Write-Output $chosen }`;
       }
     }
 
+    // 1.10 ACTION: DETECTAR MODELOS DE IA LOCAL (OLLAMA / LM STUDIO / LLAMA.CPP)
+    if (req.method === 'GET' && req.query.action === 'local_models') {
+      try {
+        const dynamicImport = new Function('specifier', 'return import(specifier)');
+        const providersPath = pathToFileURL(path.resolve(process.cwd(), '../01_core_security/omni-router/providers.js')).href + `?t=${Date.now()}`;
+        const { discoverLocalModels } = await dynamicImport(providersPath);
+        const customUrl = typeof req.query.url === 'string' && req.query.url.trim() ? req.query.url.trim() : undefined;
+        const { engines, models } = await discoverLocalModels(customUrl);
+        return res.status(200).json({ success: true, engines, models });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err.message });
+      }
+    }
+
     // 2. ACTION: RODAR / ABRIR APP NO NAVEGADOR
     if (req.method === 'POST' && req.query.action === 'run_app') {
       const { id } = req.body;

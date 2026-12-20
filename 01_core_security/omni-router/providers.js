@@ -474,16 +474,19 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
     }
   }
 
+  const timeoutMs = options.timeoutMs || 28000;
+  const reqHeaders = {
+    'Content-Type': 'application/json',
+    'HTTP-Referer': 'https://v0id-os.local',
+    'X-Title': 'V0id OS'
+  };
+  if (apiKey) reqHeaders['Authorization'] = `Bearer ${apiKey}`;
+
   let res = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-      'HTTP-Referer': 'https://v0id-os.local',
-      'X-Title': 'V0id OS'
-    },
+    headers: reqHeaders,
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(28000)
+    signal: AbortSignal.timeout(timeoutMs)
   });
 
   if (res.status === 429 || res.status === 503) {
@@ -527,8 +530,8 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
 
   let data = await res.json().catch(() => ({}));
 
-  // Auto-recuperação: se o provedor OpenRouter rejeitar por incompatibilidade de ferramentas nativas
-  if (!res.ok && payload.tools && /support tool use|tool compatibility|filter by tool|tools/i.test(JSON.stringify(data))) {
+  // Auto-recuperação: se o provedor (OpenRouter ou modelo local como Ollama) rejeitar ferramentas nativas
+  if (!res.ok && payload.tools && /support tool use|tool compatibility|filter by tool|does not support tools|tool_choice|function calling|tools/i.test(JSON.stringify(data))) {
     delete payload.tools;
     delete payload.tool_choice;
     const toolList = options.tools.map(t => `- ${t.function.name}: ${t.function.description}`).join('\n');
@@ -540,14 +543,9 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
     }
     res = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-        'HTTP-Referer': 'https://v0id-os.local',
-        'X-Title': 'V0id OS'
-      },
+      headers: reqHeaders,
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(28000)
+      signal: AbortSignal.timeout(timeoutMs)
     });
     if (res.status === 429 || res.status === 503) {
       const retryAfter = parseInt(res.headers.get('retry-after') || '65', 10);
@@ -612,4 +610,98 @@ export async function callJules(prompt) {
     text: "Olá! Sou o Jules na Nuvem. Aciono comandos git (clone, commit, push, PR) remotamente via API sem interagir com seu disco rígido local. \n\nCompreendi sua requisição: `" + prompt.substring(0, 100) + (prompt.length > 100 ? "..." : "") + "`\n\nEstou processando isso no repositório remoto via GitHub API.",
     toolCalls: []
   };
+}
+
+const LOCAL_VISION_RE = /llava|vision|[-_]vl\b|minicpm-v|gemma-?3|gemma-?4|pixtral|moondream|bakllava|qwen[\d.]*-vl/i;
+
+export function isLocalOrLanUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (h === 'localhost' || h === '127.0.0.1' || h === '::1') return true;
+    if (/^10\.\d+\.\d+\.\d+$/.test(h) || /^192\.168\.\d+\.\d+$/.test(h)) return true;
+    if (/^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(h)) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeOpenAIBaseUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  return /\/v1$/i.test(trimmed) ? trimmed : `${trimmed}/v1`;
+}
+
+/**
+ * Descobre motores locais (Ollama, LM Studio, llama.cpp / custom) rodando na máquina ou LAN.
+ */
+export async function discoverLocalModels(customUrl) {
+  const targets = [];
+  const seenBase = new Set();
+  const addTarget = (engine, rawBase, probeType = 'openai') => {
+    const baseUrl = normalizeOpenAIBaseUrl(rawBase);
+    if (!baseUrl || seenBase.has(baseUrl) || !isLocalOrLanUrl(baseUrl)) return;
+    seenBase.add(baseUrl);
+    targets.push({ engine, baseUrl, rootUrl: baseUrl.replace(/\/v1$/i, ''), probeType });
+  };
+
+  if (customUrl) addTarget('Local Custom', customUrl, 'auto');
+  if (process.env.LOCAL_AI_URL) addTarget('Local (.env)', process.env.LOCAL_AI_URL, 'auto');
+  addTarget('Ollama', 'http://127.0.0.1:11434/v1', 'ollama');
+  addTarget('LM Studio', 'http://127.0.0.1:1234/v1', 'openai');
+  addTarget('llama.cpp', 'http://127.0.0.1:8080/v1', 'openai');
+
+  const results = await Promise.all(targets.map(async (t) => {
+    const models = [];
+    let online = false;
+    try {
+      if (t.probeType === 'ollama' || t.probeType === 'auto') {
+        const r = await fetch(`${t.rootUrl}/api/tags`, { signal: AbortSignal.timeout(1200) });
+        if (r.ok) {
+          const j = await r.json().catch(() => ({}));
+          if (Array.isArray(j.models)) {
+            online = true;
+            for (const m of j.models) {
+              if (m?.name) models.push(m.name);
+            }
+          }
+        }
+      }
+    } catch {}
+
+    if (!online) {
+      try {
+        const r = await fetch(`${t.baseUrl}/models`, { signal: AbortSignal.timeout(1200) });
+        if (r.ok) {
+          const j = await r.json().catch(() => ({}));
+          if (Array.isArray(j.data)) {
+            online = true;
+            for (const m of j.data) {
+              if (m?.id) models.push(m.id);
+            }
+          }
+        }
+      } catch {}
+    }
+
+    return {
+      engine: t.engine,
+      baseUrl: t.baseUrl,
+      online,
+      models: models.map(name => ({
+        id: `${t.baseUrl}::${name}`,
+        label: `${t.engine} — ${name}`,
+        engine: t.engine,
+        baseUrl: t.baseUrl,
+        model: name,
+        supportsVision: LOCAL_VISION_RE.test(name)
+      }))
+    };
+  }));
+
+  const engines = results.map(({ engine, baseUrl, online, models }) => ({ engine, baseUrl, online, count: models.length }));
+  const models = results.flatMap(r => r.models);
+  return { engines, models };
 }

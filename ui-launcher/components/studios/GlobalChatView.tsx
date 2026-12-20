@@ -139,6 +139,11 @@ export default function GlobalChatView({
   const [allSessions, setAllSessions] = useState<ChatSession[]>([]);
   const [sessionId, setSessionId] = useState<string>('');
   const [chatMode, setChatMode] = useState<string>('local');
+  const [localModels, setLocalModels] = useState<Array<{ id: string; label: string; engine: string; baseUrl: string; model: string; supportsVision?: boolean }>>([]);
+  const [localEngines, setLocalEngines] = useState<Array<{ engine: string; baseUrl: string; online: boolean; count: number }>>([]);
+  const [selectedLocalModelId, setSelectedLocalModelId] = useState<string>('');
+  const [localCustomUrl, setLocalCustomUrl] = useState<string>('');
+  const [localModelsLoading, setLocalModelsLoading] = useState<boolean>(false);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [inputVal, setInputVal] = useState('');
   const [isThinking, setIsThinking] = useState(false);
@@ -308,17 +313,46 @@ export default function GlobalChatView({
     }
   };
 
+  const loadLocalModels = async (customUrlOverride?: string) => {
+    setLocalModelsLoading(true);
+    try {
+      const targetUrl = (customUrlOverride !== undefined ? customUrlOverride : localCustomUrl).trim();
+      const qs = targetUrl ? `&url=${encodeURIComponent(targetUrl)}` : '';
+      const res = await fetch(`/api/projects?action=local_models${qs}`);
+      const data = await res.json();
+      if (data.success) {
+        const list = Array.isArray(data.models) ? data.models : [];
+        setLocalModels(list);
+        setLocalEngines(Array.isArray(data.engines) ? data.engines : []);
+        setSelectedLocalModelId(prev => {
+          if (prev && list.some((m: any) => m.id === prev)) return prev;
+          const saved = typeof window !== 'undefined' ? localStorage.getItem('v0id_local_model') : null;
+          if (saved && list.some((m: any) => m.id === saved)) return saved;
+          return list[0]?.id || '';
+        });
+      }
+    } catch {} finally {
+      setLocalModelsLoading(false);
+    }
+  };
+
   // Inicialização única no cliente (sem conflitos de SSR ou troca automática ao clicar em sessão)
   useEffect(() => {
+    let savedLocalUrl = '';
     if (typeof window !== 'undefined') {
       try {
         const rawToggles = localStorage.getItem('v0id_chat_toggles');
         if (rawToggles) setToggles(prev => ({ ...prev, ...JSON.parse(rawToggles) }));
+        savedLocalUrl = localStorage.getItem('v0id_local_url') || '';
+        if (savedLocalUrl) setLocalCustomUrl(savedLocalUrl);
+        const savedMode = localStorage.getItem('v0id_chat_mode');
+        if (savedMode) setChatMode(savedMode);
       } catch {}
     }
 
     const init = async () => {
       await loadProjects();
+      loadLocalModels(savedLocalUrl);
       const all = await loadAllSessions();
       const savedProj = typeof window !== 'undefined' ? localStorage.getItem('v0id_last_selected_project') : null;
       const startProj = (projectId && projectId !== 'global') ? projectId : (savedProj || initialSlug || 'global');
@@ -775,6 +809,8 @@ export default function GlobalChatView({
           toggles,
           attachments: currentAttachments,
           chatMode,
+          localModel: chatMode === 'local_ai' ? (localModels.find(m => m.id === selectedLocalModelId) || undefined) : undefined,
+          localBaseUrl: localCustomUrl.trim() || undefined,
           stream: true
         })
       });
@@ -1405,7 +1441,75 @@ export default function GlobalChatView({
 
             {customTab === 'rules' ? (
               <div className="flex-1 overflow-y-auto p-6">
-                <div className="max-w-4xl mx-auto space-y-4">
+                <div className="max-w-4xl mx-auto space-y-5">
+                  {/* Motor de IA Local (Ollama / LM Studio / llama.cpp) */}
+                  <div className="p-4 rounded-xl border border-white/[0.09] bg-[#12121b] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-semibold text-white flex items-center gap-2">
+                          <span>🖥️ IA Local Offline (Ollama / LM Studio / llama.cpp)</span>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
+                            localModels.length > 0
+                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                              : 'bg-white/[0.06] text-gray-400'
+                          }`}>
+                            {localModels.length > 0 ? `${localModels.length} modelo(s) ativo(s)` : 'Offline'}
+                          </span>
+                        </h3>
+                        <p className="text-[11px] text-gray-400 mt-0.5">
+                          Roda 100% na sua máquina ou em outro PC com GPU na sua rede local, sem enviar dados para a nuvem.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => loadLocalModels()}
+                        disabled={localModelsLoading}
+                        className="text-xs px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 cursor-pointer"
+                      >
+                        {localModelsLoading ? 'Detectando...' : '↻ Detectar Modelos'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 items-center">
+                      <input
+                        type="text"
+                        value={localCustomUrl}
+                        onChange={e => {
+                          setLocalCustomUrl(e.target.value);
+                          if (typeof window !== 'undefined') localStorage.setItem('v0id_local_url', e.target.value);
+                        }}
+                        placeholder="URL opcional (ex: http://127.0.0.1:11434/v1 ou http://192.168.1.50:1234/v1)"
+                        className="flex-1 min-w-[240px] bg-[#0a0a10] border border-white/[0.1] focus:border-amber-500/50 rounded-lg px-3 py-1.5 text-xs text-gray-200 font-mono outline-none"
+                      />
+                      {localModels.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatMode('local_ai');
+                            if (typeof window !== 'undefined') localStorage.setItem('v0id_chat_mode', 'local_ai');
+                            setActiveView('chat');
+                          }}
+                          className="text-xs px-3 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/30 cursor-pointer"
+                        >
+                          Usar no Chat →
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 text-[10px] font-mono text-gray-400">
+                      {localEngines.map(eng => (
+                        <span key={eng.baseUrl} className={`px-2 py-0.5 rounded border ${eng.online ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/[0.06] text-gray-500 bg-[#0c0c12]'}`}>
+                          {eng.online ? '●' : '○'} {eng.engine} ({eng.count})
+                        </span>
+                      ))}
+                      {localModels.length === 0 && (
+                        <span className="text-gray-500 font-sans">
+                          Dica: instale o Ollama e rode <code className="text-amber-300 font-mono">ollama pull qwen2.5-coder:7b</code> ou ative o Local Server no LM Studio.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
                   <p className="text-xs text-gray-400">
                     Estas regras e modos controlam diretamente o prompt e o roteamento do agente em cada mensagem enviada.
                   </p>
@@ -1867,12 +1971,53 @@ export default function GlobalChatView({
                       </button>
                       <select
                         value={chatMode}
-                        onChange={e => setChatMode(e.target.value)}
+                        onChange={e => {
+                          const next = e.target.value;
+                          setChatMode(next);
+                          if (typeof window !== 'undefined') localStorage.setItem('v0id_chat_mode', next);
+                          if (next === 'local_ai') loadLocalModels();
+                        }}
                         className="bg-[#1b1b26] border border-white/[0.07] text-[11px] text-gray-300 rounded-lg px-2 py-1 outline-none cursor-pointer"
                       >
-                        <option value="local" className="bg-[#14141c]">Local (OmniRoute)</option>
+                        <option value="local" className="bg-[#14141c]">OmniRoute (Nuvem)</option>
+                        <option value="local_ai" className="bg-[#14141c]">IA Local (Ollama / LM Studio)</option>
                         <option value="nuvem" className="bg-[#14141c]">Nuvem (Jules)</option>
                       </select>
+                      {chatMode === 'local_ai' && (
+                        localModels.length > 0 ? (
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={selectedLocalModelId}
+                              onChange={e => {
+                                setSelectedLocalModelId(e.target.value);
+                                if (typeof window !== 'undefined') localStorage.setItem('v0id_local_model', e.target.value);
+                              }}
+                              className="bg-[#17221d] border border-emerald-500/30 text-[11px] text-emerald-200 rounded-lg px-2 py-1 outline-none cursor-pointer max-w-[200px]"
+                            >
+                              {localModels.map(m => (
+                                <option key={m.id} value={m.id} className="bg-[#14141c] text-gray-200">{m.label}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => loadLocalModels()}
+                              title="Atualizar modelos locais"
+                              className="text-[11px] text-gray-400 hover:text-white px-1.5 py-1 rounded-lg hover:bg-white/[0.06] cursor-pointer"
+                            >
+                              {localModelsLoading ? '…' : '↻'}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => { setActiveView('customizations'); setCustomTab('rules'); loadLocalModels(); }}
+                            title="Nenhum motor local detectado — clique para configurar"
+                            className="text-[10px] px-2 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 cursor-pointer"
+                          >
+                            {localModelsLoading ? 'Detectando...' : 'IA Local offline • Configurar'}
+                          </button>
+                        )
+                      )}
                       {activeRulePills.map(label => (
                         <button
                           key={label}

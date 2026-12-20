@@ -1,6 +1,7 @@
 import assert from 'node:assert';
+import http from 'node:http';
 import { OmniRouter, Gatekeeper } from './index.js';
-import { RateLimitError, TOOL_DEFINITIONS } from './providers.js';
+import { RateLimitError, TOOL_DEFINITIONS, discoverLocalModels } from './providers.js';
 import { tools } from '../v0id-cli/tools.js';
 import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
 
@@ -92,5 +93,73 @@ assert(toolNames.includes('run_command'));
 assert(toolNames.includes('graphify'));
 assert(toolNames.includes('generate_image'));
 console.log(`[TEST] All ${toolNames.length} native tools registered in TOOL_DEFINITIONS: ${toolNames.join(', ')}`);
+
+// 6. Local AI (Ollama / LM Studio / llama.cpp OpenAI-compatible) End-to-End Verification
+console.log('[TEST] Verifying Local AI discovery, routing without API key, and tool-fallback...');
+let rejectToolsOnce = false;
+const mockServer = http.createServer((req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  if (req.url === '/v1/models') {
+    res.end(JSON.stringify({ data: [{ id: 'qwen2.5-coder:7b' }, { id: 'llava:7b' }] }));
+    return;
+  }
+  if (req.url === '/v1/chat/completions') {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      assert(!req.headers.authorization, 'Local AI must not require Authorization header when no key is set');
+      const parsed = JSON.parse(body || '{}');
+      if (rejectToolsOnce && parsed.tools) {
+        rejectToolsOnce = false;
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: { message: 'registry.ollama.ai/library/dolphin does not support tools' } }));
+        return;
+      }
+      if (parsed.tools) {
+        res.end(JSON.stringify({
+          choices: [{
+            message: {
+              content: '',
+              tool_calls: [{ function: { name: 'list_dir', arguments: '{"dirPath":"."}' } }]
+            }
+          }]
+        }));
+      } else {
+        res.end(JSON.stringify({ choices: [{ message: { content: 'LOCAL_FALLBACK_OK' } }] }));
+      }
+    });
+    return;
+  }
+  res.statusCode = 404;
+  res.end('{}');
+});
+await new Promise(resolve => mockServer.listen(0, '127.0.0.1', resolve));
+const mockPort = mockServer.address().port;
+const mockBase = `http://127.0.0.1:${mockPort}/v1`;
+try {
+  const disc = await discoverLocalModels(mockBase);
+  assert(disc.models.some(m => m.model === 'qwen2.5-coder:7b' && !m.supportsVision), 'must discover local coder model');
+  assert(disc.models.some(m => m.model === 'llava:7b' && m.supportsVision), 'must flag local vision model');
+
+  const localRes = await router.route('Liste os arquivos', {
+    chatMode: 'local_ai',
+    tools: TOOL_DEFINITIONS,
+    localModel: { engine: 'Ollama', baseUrl: mockBase, model: 'qwen2.5-coder:7b' }
+  });
+  assert.strictEqual(localRes.tier, 'local');
+  assert.strictEqual(localRes.toolCalls?.[0]?.tool, 'list_dir');
+
+  // Auto-recovery quando modelo local não suporta tools nativas
+  rejectToolsOnce = true;
+  const fallbackRes = await router.route('Responda ok', {
+    chatMode: 'local_ai',
+    tools: TOOL_DEFINITIONS,
+    localModel: { engine: 'Ollama', baseUrl: mockBase, model: 'dolphin' }
+  });
+  assert.strictEqual(fallbackRes.text, 'LOCAL_FALLBACK_OK');
+  console.log('[TEST] Local AI discovery, tool-calling, and non-tool fallback verified!');
+} finally {
+  mockServer.close();
+}
 
 console.log('[TEST] ALL TESTS PASSED! OmniRouter, Gatekeeper & Tools are 100% operational.');

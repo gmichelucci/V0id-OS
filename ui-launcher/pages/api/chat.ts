@@ -89,7 +89,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
-  const { message, project, toggles, session_id, attachments, chatMode, stream } = req.body;
+  const { message, project, toggles, session_id, attachments, chatMode, localModel, localBaseUrl, stream } = req.body;
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ error: 'Mensagem vazia' });
   }
@@ -604,11 +604,13 @@ Finalize convidando o usuário a dar o OK para você iniciar a execução.`;
       images: [...extractedImages, ...viewedImages],
       uncensored: toggles?.uncensoredMode === true || hasUncensoredIntent,
       forceAgy: toggles?.forceAgy,
-      promptImprover: toggles?.promptImprover !== false,
+      promptImprover: chatMode === 'local_ai' ? false : toggles?.promptImprover !== false,
       cavemanMode: toggles?.cavemanMode === true,
       ponytail: toggles?.ponytail !== false,
       onChunk: isStreaming ? (chunk: string) => emitEvent('delta', { chunk }) : undefined,
-      chatMode
+      chatMode,
+      localModel,
+      localBaseUrl
     });
 
     for (let turn = 0; turn < MAX_TURNS && !isAborted; turn++) {
