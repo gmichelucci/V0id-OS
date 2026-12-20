@@ -27,6 +27,14 @@ const TEXT_EXTS = new Set([
   '.c', '.cpp', '.h', '.hpp', '.cs', '.xml', '.cfg', '.ini', '.svelte', '.vue', '.mjs', '.cjs', '.dockerfile'
 ]);
 
+function safeResolve(baseDir: string, ...segments: string[]): string | null {
+  const root = path.resolve(baseDir);
+  const target = path.resolve(root, ...segments);
+  const rel = path.relative(root, target);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  return target;
+}
+
 function getProjectFolder(id: string): string | null {
   const cleanId = String(id || 'global').toLowerCase().trim();
   if (cleanId === 'global' || cleanId === 'geral') {
@@ -113,7 +121,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // 1. ACTION: ABRIR ARQUIVO NO PROGRAMA PADRÃO DO WINDOWS
     if (req.method === 'POST' && req.query.action === 'open_local') {
       const { relPath } = req.body;
-      const fullPath = path.join(projDir, relPath);
+      const fullPath = relPath ? safeResolve(projDir, String(relPath)) : null;
+      if (!fullPath) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
       if (fs.existsSync(fullPath)) {
         exec(`start "" "${fullPath}"`, () => {});
         return res.status(200).json({ success: true, message: `Arquivo aberto no Windows: ${fullPath}` });
@@ -125,7 +134,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'GET') {
       const fileReq = req.query.file as string;
       if (fileReq) {
-        const target = path.join(projDir, fileReq);
+        const target = safeResolve(projDir, fileReq);
+        if (!target) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
         if (!fs.existsSync(target)) return res.status(404).json({ error: 'Arquivo não encontrado' });
 
         const ext = path.extname(target).toLowerCase();
@@ -157,7 +167,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'PUT') {
       const { relPath, content } = req.body;
       if (!relPath) return res.status(400).json({ error: 'relPath é obrigatório' });
-      const target = path.join(projDir, relPath);
+      const target = safeResolve(projDir, String(relPath));
+      if (!target) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, content, 'utf8');
       return res.status(200).json({ success: true, message: `Arquivo [${relPath}] gravado com sucesso no disco.` });
@@ -170,9 +181,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(400).json({ error: 'filename e base64Data são obrigatórios' });
       }
 
-      const targetDir = path.join(projDir, folder);
+      const targetDir = safeResolve(projDir, String(folder));
+      const targetFile = targetDir ? safeResolve(targetDir, path.basename(String(filename))) : null;
+      if (!targetDir || !targetFile) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
       fs.mkdirSync(targetDir, { recursive: true });
-      const targetFile = path.join(targetDir, filename);
 
       const cleanBase64 = base64Data.replace(/^data:[a-zA-Z0-9_\-\/]+;base64,/, '');
       const buffer = Buffer.from(cleanBase64, 'base64');
@@ -189,7 +201,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'DELETE') {
       const fileReq = (req.query.file as string) || req.body?.relPath;
       if (!fileReq) return res.status(400).json({ error: 'file é obrigatório' });
-      const target = path.join(projDir, fileReq);
+      const target = safeResolve(projDir, String(fileReq));
+      if (!target) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
       if (fs.existsSync(target)) {
         fs.unlinkSync(target);
         return res.status(200).json({ success: true, message: `Arquivo [${fileReq}] excluído com sucesso.` });

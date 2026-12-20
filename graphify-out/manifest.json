@@ -60,9 +60,9 @@
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/ws_server.js": {
-    "mtime": 1792908717.2174542,
-    "seen": 1792908751.7471597,
-    "ast_hash": "7927bd8ea510ee7fd8d7e1d0a66972f3",
+    "mtime": 1797782774.091107,
+    "seen": 1797782898.7461724,
+    "ast_hash": "eaaf9efc87134a1e862132e2a0b7794a",
     "semantic_hash": ""
   },
   "03_chat_projects_nexus/nexus-db/nexus.js": {
@@ -108,9 +108,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/package.json": {
-    "mtime": 1793464061.0780158,
-    "seen": 1793464349.9564185,
-    "ast_hash": "a49dead97471c458566ba6daa2f87277",
+    "mtime": 1797782776.1574538,
+    "seen": 1797782898.7461724,
+    "ast_hash": "dd05936eed909bb94de9dce0c9865d0b",
     "semantic_hash": ""
   },
   "ui-launcher/pages/_app.tsx": {
@@ -162,9 +162,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/files.ts": {
-    "mtime": 1795287167.109503,
-    "seen": 1795287430.367887,
-    "ast_hash": "835c4da75b7eb7d06f16427714b5980f",
+    "mtime": 1797782795.8434,
+    "seen": 1797782898.7461724,
+    "ast_hash": "6f0e52d04cd7960e4895a454581d4349",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/projects.ts": {
@@ -621,6 +621,12 @@
     "mtime": 1795287170.0220149,
     "seen": 1795287430.367887,
     "ast_hash": "773a5d32704fd3b112c4a8fc736ff2db",
+    "semantic_hash": ""
+  },
+  "ui-launcher/middleware.ts": {
+    "mtime": 1797782773.0627313,
+    "seen": 1797782898.7461724,
+    "ast_hash": "91d357c3806fca557260553da2b0e174",
     "semantic_hash": ""
   }
 }

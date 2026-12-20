@@ -11,7 +11,11 @@ export class V0idWSServer {
 
   start() {
     try {
-      this.wss = new WebSocketServer({ port: this.port });
+      this.wss = new WebSocketServer({
+        host: '127.0.0.1',
+        port: this.port,
+        verifyClient: ({ origin }) => !origin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+      });
 
       this.wss.on('error', (err) => {
         if (err.code === 'EADDRINUSE') {
