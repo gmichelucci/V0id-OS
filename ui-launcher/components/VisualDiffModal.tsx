@@ -96,11 +96,17 @@ export default function VisualDiffModal({
         rows.push({ type: 'del', text: o, oldLine: i + 1, newLine: '' });
         i++;
       }
-      if (rows.length > 1000) break; // Limite de segurança para performance UI
+      if (rows.length >= 1000) break; // Limite de segurança para performance UI
     }
+    const truncated = i < oldLines.length || j < newLines.length;
 
     return (
       <div className="font-mono text-[11px] leading-5 divide-y divide-[#151525] overflow-x-auto">
+        {truncated && (
+          <div className="px-3 py-1.5 bg-amber-950/50 text-amber-300 text-[10px] border-b border-amber-500/30">
+            ⚠️ Diff longo truncado em 1.000 linhas para manter a interface fluida. Use a aba Git Diff ou terminal para ver o restante.
+          </div>
+        )}
         {rows.map((r, idx) => (
           <div
             key={idx}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 export interface RepoFileItem {
   name: string;
@@ -110,6 +110,13 @@ export default function ProjectFileTree({
   const [search, setSearch] = useState('');
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<PreviewState | null>(null);
+
+  // Reseta busca, árvore expandida e prévia ao trocar de projeto (evita stale state)
+  useEffect(() => {
+    setSearch('');
+    setExpandedDirs({});
+    setPreview(null);
+  }, [projectId]);
 
   const normalizedQuery = search.trim().toLowerCase();
 
@@ -333,9 +340,11 @@ export default function ProjectFileTree({
                     className="max-h-full max-w-full rounded border border-white/[0.08] mx-auto object-contain"
                   />
                 )}
-                {!preview.loading && !preview.error && !preview.isText && !['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'].includes((preview.ext || '').toLowerCase()) && (
+                {!preview.loading && !preview.error && !preview.isText && (!preview.base64 || !['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'].includes((preview.ext || '').toLowerCase())) && (
                   <div className="text-[11px] text-gray-500">
-                    Arquivo binário ({preview.ext || 'desconhecido'}). Use ↗ para abrir no Windows.
+                    {preview.base64 === null
+                      ? `Arquivo binário ou grande demais (${preview.ext || 'binário'}) para prévia inline. Use ↗ para abrir no Windows.`
+                      : `Arquivo binário (${preview.ext || 'desconhecido'}). Use ↗ para abrir no Windows.`}
                   </div>
                 )}
               </div>

@@ -7,45 +7,61 @@ export default function RepositoryView({
   activeProject: string;
   projectId?: string;
 }) {
-  const projectSlug = projectId || (activeProject || 'global').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'global';
+  const projectSlug = (projectId || 'global').toLowerCase().trim();
+  const isUnbound = projectSlug === 'global' || projectSlug === 'geral';
 
   const [gitStatusOutput, setGitStatusOutput] = useState('');
+  const [gitCwd, setGitCwd] = useState('');
   const [gitRunning, setGitRunning] = useState(false);
   const [commitMsg, setCommitMsg] = useState('V0id auto-sync checkpoint');
 
   const [gdrivePath, setGdrivePath] = useState('');
   const [gdriveSyncing, setGdriveSyncing] = useState(false);
   const [gdriveLogs, setGdriveLogs] = useState<string[]>([
-    'Aguardando comando de sincronização...'
+    'Pronto para copiar arquivos do projeto para uma pasta de backup ou sincronização (Drive/OneDrive/HD externo).'
   ]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
+    setTimeout(() => setToastMsg(null), 3500);
   };
 
-  const runGit = async (cmd: 'status' | 'init' | 'commit' | 'push') => {
+  const runGit = async (cmd: 'status' | 'diff' | 'log' | 'init' | 'commit' | 'push') => {
+    if (isUnbound) {
+      setGitStatusOutput('Modo Geral não possui pasta de projeto vinculada. Selecione um projeto no Launcher.');
+      return;
+    }
     setGitRunning(true);
     try {
       const res = await fetch('/api/system?action=git', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gitCmd: cmd, projectId: projectSlug })
+        body: JSON.stringify({
+          gitCmd: cmd,
+          projectId: projectSlug,
+          message: cmd === 'commit' ? commitMsg : undefined
+        })
       });
       const data = await res.json();
       setGitStatusOutput(data.output || 'Comando executado sem retorno textual.');
-      showToast(`Git ${cmd} concluído.`);
-    } catch {
-      setGitStatusOutput('Erro ao executar comando Git.');
+      if (data.cwd) setGitCwd(data.cwd);
+      showToast(data.success ? `Git ${cmd} concluído.` : `Git ${cmd} retornou erro — veja o console abaixo.`);
+    } catch (e: any) {
+      setGitStatusOutput(`Erro ao executar comando Git: ${e.message}`);
+      showToast(`Erro no Git: ${e.message}`);
     } finally {
       setGitRunning(false);
     }
   };
 
-  const runGdriveSync = async () => {
+  const runBackupSync = async () => {
+    if (isUnbound) {
+      showToast('Selecione um projeto com pasta antes de sincronizar.');
+      return;
+    }
     setGdriveSyncing(true);
-    setGdriveLogs(prev => [`[INICIANDO] Sincronizando pastas locais com Google Drive...`, ...prev]);
+    setGdriveLogs(prev => [`[INICIANDO] Copiando arquivos de "${activeProject}"...`, ...prev]);
     try {
       const res = await fetch('/api/system?action=gdrive_sync', {
         method: 'POST',
@@ -54,7 +70,7 @@ export default function RepositoryView({
       });
       const data = await res.json();
       if (data.success) {
-        setGdriveLogs(prev => [`[SUCESSO] ${data.message}`, ...prev]);
+        setGdriveLogs(prev => [`[OK] ${data.message}`, ...prev]);
         showToast(data.message);
       } else {
         setGdriveLogs(prev => [`[ERRO] ${data.error}`, ...prev]);
@@ -69,7 +85,8 @@ export default function RepositoryView({
   };
 
   useEffect(() => {
-    runGit('status');
+    if (!isUnbound) runGit('status');
+    else setGitStatusOutput('Modo Geral ativo (nenhum repositório Git vinculado).');
   }, [projectSlug]);
 
   return (
@@ -86,98 +103,94 @@ export default function RepositoryView({
           <div className="flex items-center gap-2 mb-1">
             <span className="text-xl">📦</span>
             <h2 className="text-base font-extrabold text-white tracking-wide">
-              Repository Hub — Pontes Reais GitHub & Google Drive
+              Repository Hub — Git Real & Backup Recursivo
             </h2>
             <span className="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-2.5 py-0.5 rounded-full font-mono font-bold">
-              Projeto: {activeProject} ({projectSlug})
+              {activeProject} ({projectSlug})
             </span>
           </div>
           <p className="text-xs text-gray-400">
-            Controle de versão de código com Git/GitHub e espelhamento automático de ativos de mídia para o Google Drive.
+            Executa comandos Git reais na pasta do projeto ativo (incluindo pastas locais vinculadas) e espelha arquivos para pasta de backup/nuvem montada.
           </p>
         </div>
       </div>
 
-      {/* Split-Screen 50/50: GitHub vs Google Drive */}
+      {/* Split-Screen 50/50 */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 gap-5 min-h-0">
-        {/* Lado Esquerdo: GitHub Bridge */}
+        {/* Esquerda: Git Bridge */}
         <div className="flex flex-col bg-[#0b0b14] border border-[#1e1e30] rounded-2xl p-5 overflow-hidden">
-          <div className="flex items-center justify-between mb-3 flex-shrink-0">
-            <span className="text-xs font-bold text-purple-300 flex items-center gap-2">
-              🐙 GitHub Terminal Bridge (Código & Jogos)
-            </span>
-            <span className="text-[10px] text-gray-400 font-mono">
-              projetos/{projectSlug}
+          <div className="flex items-center justify-between mb-3 flex-shrink-0 gap-2">
+            <span className="text-xs font-bold text-purple-300">🐙 Git Terminal Bridge</span>
+            <span className="text-[10px] text-gray-400 font-mono truncate max-w-xs" title={gitCwd}>
+              {gitCwd || (isUnbound ? 'Sem repositório' : projectSlug)}
             </span>
           </div>
 
           <div className="flex flex-wrap gap-2 mb-3 flex-shrink-0">
-            <button
-              onClick={() => runGit('status')}
-              disabled={gitRunning}
-              className="text-xs bg-[#181826] hover:bg-[#222236] text-gray-200 px-3 py-1.5 rounded-xl border border-[#2d2d42] transition"
-            >
-              git status
-            </button>
-            <button
-              onClick={() => runGit('init')}
-              disabled={gitRunning}
-              className="text-xs bg-[#181826] hover:bg-[#222236] text-gray-200 px-3 py-1.5 rounded-xl border border-[#2d2d42] transition"
-            >
-              git init
-            </button>
+            {(['status', 'diff', 'log', 'init', 'push'] as const).map(cmd => (
+              <button
+                key={cmd}
+                onClick={() => runGit(cmd)}
+                disabled={gitRunning || isUnbound}
+                className="text-xs bg-[#181826] hover:bg-[#222236] disabled:opacity-40 text-gray-200 px-3 py-1.5 rounded-xl border border-[#2d2d42] transition cursor-pointer font-mono"
+              >
+                git {cmd}
+              </button>
+            ))}
+          </div>
+
+          {/* Input real de mensagem de commit */}
+          <div className="flex gap-2 mb-3 flex-shrink-0">
+            <input
+              type="text"
+              value={commitMsg}
+              onChange={e => setCommitMsg(e.target.value)}
+              disabled={isUnbound}
+              placeholder="Mensagem do commit..."
+              className="flex-1 bg-[#06060c] border border-[#1f1f2e] rounded-xl px-3 py-1.5 text-xs text-gray-200 font-mono outline-none focus:border-purple-500"
+            />
             <button
               onClick={() => runGit('commit')}
-              disabled={gitRunning}
-              className="text-xs bg-purple-600/30 hover:bg-purple-600/60 text-purple-200 px-3.5 py-1.5 rounded-xl border border-purple-500/40 transition font-semibold"
+              disabled={gitRunning || isUnbound || !commitMsg.trim()}
+              className="text-xs bg-purple-600/40 hover:bg-purple-600/70 disabled:opacity-40 text-purple-100 px-3.5 py-1.5 rounded-xl border border-purple-500/40 transition font-semibold cursor-pointer shrink-0"
             >
-              git commit (Checkpoint V0id)
-            </button>
-            <button
-              onClick={() => runGit('push')}
-              disabled={gitRunning}
-              className="text-xs bg-indigo-600/30 hover:bg-indigo-600/60 text-indigo-200 px-3.5 py-1.5 rounded-xl border border-indigo-500/40 transition font-semibold"
-            >
-              git push origin
+              git commit
             </button>
           </div>
 
           <div className="flex-1 bg-[#06060c] border border-[#191928] rounded-xl p-3.5 font-mono text-xs text-gray-300 whitespace-pre-wrap overflow-y-auto">
-            {gitRunning ? 'Executando comando no terminal...' : (gitStatusOutput || 'Nenhuma saída do Git.')}
+            {gitRunning ? 'Executando comando Git...' : (gitStatusOutput || 'Nenhuma saída do Git.')}
           </div>
         </div>
 
-        {/* Lado Direito: Google Drive Bridge */}
+        {/* Direita: Backup / Sync de Pasta Local ou Drive Montado */}
         <div className="flex flex-col bg-[#0b0b14] border border-[#1e1e30] rounded-2xl p-5 overflow-hidden">
           <div className="flex items-center justify-between mb-3 flex-shrink-0">
-            <span className="text-xs font-bold text-emerald-300 flex items-center gap-2">
-              ☁️ Cloud & Local Storage Bridge (Media, Assets & Datasets)
-            </span>
-            <span className="text-[10px] text-gray-400 font-mono">
-              Espelha output/ e assets/
+            <span className="text-xs font-bold text-emerald-300">
+              ☁️ Espelhamento Recursivo (Pasta Local / Google Drive Desktop / OneDrive)
             </span>
           </div>
 
           <div className="space-y-3 mb-3 flex-shrink-0">
             <div>
               <label className="text-[10px] font-bold text-gray-400 block mb-1">
-                Diretório de Sincronização Local / Nuvem:
+                Pasta de destino (vazio = C:\V0id\backup_drive\{projectSlug}):
               </label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={gdrivePath}
-                  placeholder="ex: C:/Storage/V0id_Media ou G:/Meu Drive/V0id_Media"
+                  placeholder="ex: G:\Meu Drive\V0id_Backups ou D:\Backups"
                   onChange={e => setGdrivePath(e.target.value)}
                   className="flex-1 bg-[#06060c] border border-[#1f1f2e] rounded-xl px-3 py-2 text-xs text-gray-200 font-mono outline-none focus:border-emerald-500"
                 />
                 <button
-                  onClick={runGdriveSync}
-                  disabled={gdriveSyncing}
-                  className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold px-4 py-2 rounded-xl transition shadow-lg shadow-emerald-950/40 flex items-center gap-1.5 flex-shrink-0"
+                  onClick={runBackupSync}
+                  disabled={gdriveSyncing || isUnbound}
+                  className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold px-4 py-2 rounded-xl transition flex items-center gap-1.5 flex-shrink-0 cursor-pointer"
                 >
                   <span>🚀</span>
-                  <span>{gdriveSyncing ? 'Sincronizando...' : 'Sincronizar'}</span>
+                  <span>{gdriveSyncing ? 'Copiando...' : 'Espelhar'}</span>
                 </button>
               </div>
             </div>

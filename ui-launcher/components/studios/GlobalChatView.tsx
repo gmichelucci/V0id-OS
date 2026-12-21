@@ -43,26 +43,22 @@ interface ProjectItem {
 
 const DEFAULT_TOGGLES = {
   promptImprover: true,
-  omniRoutePool: true,
   forceAgy: false,
   graphify: true,
   ponytail: true,
   rtkSlim: true,
   uncensoredMode: false,
-  cavemanMode: false,
-  reaEngine: false
+  cavemanMode: false
 };
 
 const RULE_CARDS: Array<{ key: keyof typeof DEFAULT_TOGGLES; label: string; desc: string; tag: string }> = [
-  { key: 'promptImprover', label: 'Prompt Improver (Gatekeeper)', desc: 'Refina instruções curtas e escolhe o tier de complexidade antes do roteamento.', tag: 'Core' },
-  { key: 'omniRoutePool', label: 'OmniRoute Pool Multi-Provedor', desc: 'Rotação automática entre Gemini, Groq, Cerebras e OpenRouter Free com anti-429.', tag: 'Core' },
+  { key: 'promptImprover', label: 'Prompt Improver (Gatekeeper)', desc: 'Classifica a complexidade da tarefa e roteia entre tier rápido ou elite.', tag: 'Core' },
   { key: 'ponytail', label: 'Modo Ponytail (Minimal Diff)', desc: 'Impõe a menor mudança completa que funciona, sem boilerplate nem abstração extra.', tag: 'Regra' },
-  { key: 'graphify', label: 'Graphify AST & Símbolos (#)', desc: 'Resolve menções #simbolo no grafo AST e mantém consciência arquitetural do código.', tag: 'AST' },
-  { key: 'rtkSlim', label: 'RTK Output Slim', desc: 'Comprime saídas longas de terminal e buscas para economizar janela de contexto.', tag: 'Tokens' },
+  { key: 'graphify', label: 'Graphify AST & Símbolos (#)', desc: 'Resolve menções #simbolo no grafo AST do projeto ativo e injeta consciência arquitetural.', tag: 'AST' },
+  { key: 'rtkSlim', label: 'RTK Output Slim', desc: 'Resume saídas técnicas longas para economizar janela de contexto.', tag: 'Tokens' },
   { key: 'cavemanMode', label: 'Modo Caveman', desc: 'Respostas cirúrgicas, diretas e sem rodeios para máxima economia de tokens.', tag: 'Estilo' },
-  { key: 'uncensoredMode', label: 'Modo Sem Censura', desc: 'Libera síntese artística e rotas sem bloqueios morais artificiais quando solicitado.', tag: 'Mídia' },
-  { key: 'forceAgy', label: 'Forçar agy CLI', desc: 'Delega diretamente para o CLI local do Antigravity quando disponível no sistema.', tag: 'Ponte' },
-  { key: 'reaEngine', label: 'Motor REA Sandbox', desc: 'Habilita contexto de engenharia reversa e extração em container isolado.', tag: 'Avançado' }
+  { key: 'uncensoredMode', label: 'Modo Sem Censura', desc: 'Roteia para modelos abertos e síntese artística sem recusas artificiais quando solicitado.', tag: 'Mídia' },
+  { key: 'forceAgy', label: 'Forçar agy CLI', desc: 'Delega diretamente para o CLI local do Antigravity quando instalado no sistema.', tag: 'Ponte' }
 ];
 
 const SLASH_COMMANDS = [
@@ -240,12 +236,20 @@ export default function GlobalChatView({
     }
   };
 
+  const exploreDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastUserAttachmentsRef = useRef<AttachedFile[]>([]);
+
   const toggleSwitch = (key: keyof typeof DEFAULT_TOGGLES) => {
     setToggles(prev => {
       const updated = { ...prev, [key]: !prev[key] };
       if (typeof window !== 'undefined') {
         try { localStorage.setItem('v0id_chat_toggles', JSON.stringify(updated)); } catch {}
       }
+      fetch('/api/system?action=rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rules: updated })
+      }).catch(() => {});
       return updated;
     });
   };
@@ -346,11 +350,19 @@ export default function GlobalChatView({
         savedLocalUrl = localStorage.getItem('v0id_local_url') || '';
         if (savedLocalUrl) setLocalCustomUrl(savedLocalUrl);
         const savedMode = localStorage.getItem('v0id_chat_mode');
-        if (savedMode) setChatMode(savedMode);
+        if (savedMode && savedMode !== 'nuvem') setChatMode(savedMode);
       } catch {}
     }
 
     const init = async () => {
+      // Sincroniza regras reais do SQLite (unificadas com Regras do Sistema & SOUL.md)
+      try {
+        const rRes = await fetch('/api/system?action=rules');
+        const rData = await rRes.json();
+        if (rData.success && rData.rules) {
+          setToggles(prev => ({ ...prev, ...rData.rules }));
+        }
+      } catch {}
       await loadProjects();
       loadLocalModels(savedLocalUrl);
       const all = await loadAllSessions();
@@ -461,7 +473,7 @@ export default function GlobalChatView({
     } catch {}
   };
 
-  const exploreDirectory = async (dirPath: string, forceUpdateName = false) => {
+  const exploreDirectory = async (dirPath: string, forceUpdateName = false, silentError = false) => {
     setIsExploring(true);
     try {
       const res = await fetch(`/api/projects?action=explore_dir&path=${encodeURIComponent(dirPath)}`);
@@ -472,11 +484,11 @@ export default function GlobalChatView({
         if (!nameManuallyEdited || forceUpdateName) {
           setLinkNameInput(data.name || '');
         }
-      } else {
+      } else if (!silentError) {
         showToast(data.error || 'Não foi possível explorar a pasta');
       }
     } catch (err: any) {
-      showToast(`Falha na leitura: ${err.message}`);
+      if (!silentError) showToast(`Falha na leitura: ${err.message}`);
     } finally {
       setIsExploring(false);
     }
@@ -688,7 +700,7 @@ export default function GlobalChatView({
       const query = hashMatch[1];
       setSymbolQuery(query);
       setSlashQuery(null);
-      fetch(`/api/projects?action=suggest_symbols&query=${encodeURIComponent(query)}`)
+      fetch(`/api/projects?action=suggest_symbols&id=${encodeURIComponent(selectedProjectId)}&query=${encodeURIComponent(query)}`)
         .then(r => r.json())
         .then(d => {
           if (d.success && Array.isArray(d.symbols)) {
@@ -764,12 +776,26 @@ export default function GlobalChatView({
     }
   };
 
-  const sendMessage = async (overrideMsg?: string) => {
+  const sendMessage = async (overrideMsg?: string, options?: { reuseAttachments?: AttachedFile[]; skipAppendUser?: boolean }) => {
     const textToSend = overrideMsg ?? inputVal;
-    if ((!textToSend.trim() && attachments.length === 0) || isThinking) return;
+    const currentAttachments = options?.reuseAttachments ? [...options.reuseAttachments] : [...attachments];
+    if ((!textToSend.trim() && currentAttachments.length === 0) || isThinking) return;
+
+    // Intercepta comandos de UI /diff e /terminal mesmo quando enviados via Enter
+    const cleanCmd = textToSend.trim().toLowerCase();
+    if (cleanCmd === '/diff') {
+      setDiffModalOpen(true);
+      setInputVal('');
+      return;
+    }
+    if (cleanCmd === '/terminal') {
+      setTerminalOpen(prev => !prev);
+      setInputVal('');
+      return;
+    }
 
     const userMsg = textToSend;
-    const currentAttachments = [...attachments];
+    lastUserAttachmentsRef.current = currentAttachments;
     const activeSessId = sessionId || `session_${Date.now()}`;
     if (!sessionId) setSessionId(activeSessId);
 
@@ -782,11 +808,13 @@ export default function GlobalChatView({
       displayUserText += '\n\n📎 ' + currentAttachments.map(a => `${a.name} (${formatFileSize(a.size)})`).join(', ');
     }
 
-    setMessages(prev => [...prev, {
-      sender: 'Você',
-      text: displayUserText,
-      time: new Date().toLocaleTimeString()
-    }]);
+    if (!options?.skipAppendUser) {
+      setMessages(prev => [...prev, {
+        sender: 'Você',
+        text: displayUserText || '📎 Anexo enviado',
+        time: new Date().toLocaleTimeString()
+      }]);
+    }
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -880,19 +908,28 @@ export default function GlobalChatView({
               streamText = dataObj.text || streamText;
               streamProvider = dataObj.provider || streamProvider;
               streamTier = dataObj.tier || streamTier;
-              setMessages(prev => {
-                const copy = [...prev];
-                const last = copy[copy.length - 1];
-                if (last && !last.sender.includes('Você')) {
-                  copy[copy.length - 1] = {
-                    ...last,
-                    sender: `${streamProvider} (${streamTier})`,
-                    text: streamText,
-                    toolResults: dataObj.toolResults || []
-                  };
-                }
-                return copy;
-              });
+              if (dataObj.compacted) {
+                setMessages([{
+                  sender: `${streamProvider} (${streamTier})`,
+                  text: streamText,
+                  time: new Date().toLocaleTimeString(),
+                  toolResults: []
+                }]);
+              } else {
+                setMessages(prev => {
+                  const copy = [...prev];
+                  const last = copy[copy.length - 1];
+                  if (last && !last.sender.includes('Você')) {
+                    copy[copy.length - 1] = {
+                      ...last,
+                      sender: `${streamProvider} (${streamTier})`,
+                      text: streamText,
+                      toolResults: dataObj.toolResults || []
+                    };
+                  }
+                  return copy;
+                });
+              }
               loadAllSessions();
             } else if (eventName === 'error') {
               throw new Error(dataObj.error || 'Erro no processamento');
@@ -950,24 +987,35 @@ export default function GlobalChatView({
 
   const handleRegenerate = async () => {
     const lastUserMsg = [...messages].reverse().find(m => m.sender.includes('Você'));
-    if (lastUserMsg) await sendMessage(lastUserMsg.text);
+    if (!lastUserMsg) return;
+    // Remove a última resposta do assistente para não duplicar o turno na tela
+    setMessages(prev => (prev.length > 0 && !prev[prev.length - 1].sender.includes('Você')) ? prev.slice(0, -1) : prev);
+    const cleanPrompt = lastUserMsg.text.replace(/\n\n📎[\s\S]*$/, '').trim();
+    await sendMessage(cleanPrompt, { reuseAttachments: lastUserAttachmentsRef.current, skipAppendUser: true });
   };
 
   const markLastGold = async () => {
-    if (messages.length === 0) return;
-    setMessages(prev => {
-      const copy = [...prev];
-      copy[copy.length - 1] = { ...copy[copy.length - 1], isGold: true };
-      return copy;
-    });
+    const lastAiIdx = [...messages].map(m => !m.sender.includes('Você')).lastIndexOf(true);
+    if (lastAiIdx === -1) {
+      showToast('Nenhuma resposta do assistente nesta conversa para marcar.');
+      return;
+    }
     try {
-      await fetch('/api/chat?action=gold', {
+      const res = await fetch('/api/chat?action=gold', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project: projectSlug })
+        body: JSON.stringify({ project: projectSlug, session_id: sessionId || null })
       });
-    } catch {}
-    showToast('Marcado como [APPROVED_GOLD] no SOUL.md');
+      const data = await res.json();
+      if (data.success && data.marked) {
+        setMessages(prev => prev.map((m, idx) => idx === lastAiIdx ? { ...m, isGold: true } : m));
+        showToast('Marcado como [APPROVED_GOLD] no SOUL.md');
+      } else {
+        showToast(data.error || 'Nenhuma resposta salva encontrada para marcar como GOLD.');
+      }
+    } catch {
+      showToast('Falha ao gravar [APPROVED_GOLD].');
+    }
   };
 
   const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1151,8 +1199,14 @@ export default function GlobalChatView({
                 placeholder="Caminho ex: C:\Projetos\space-tides"
                 value={linkPathInput}
                 onChange={e => {
-                  setLinkPathInput(e.target.value);
-                  if (e.target.value.trim().length > 3) exploreDirectory(e.target.value.trim());
+                  const val = e.target.value;
+                  setLinkPathInput(val);
+                  if (exploreDebounceRef.current) clearTimeout(exploreDebounceRef.current);
+                  if (val.trim().length > 3) {
+                    exploreDebounceRef.current = setTimeout(() => {
+                      exploreDirectory(val.trim(), false, true);
+                    }, 500);
+                  }
                 }}
                 className="col-span-2 bg-[#0a0a10] border border-white/[0.1] focus:border-amber-500/50 rounded-xl px-3 py-1.5 text-xs text-white outline-none font-mono"
               />
@@ -1287,10 +1341,14 @@ export default function GlobalChatView({
                       <div
                         onClick={() => {
                           setExpandedProjects(prev => ({ ...prev, [proj.id]: !prev[proj.id] }));
-                          setSelectedProjectId(proj.id);
-                          setActiveView('chat');
-                          if (typeof window !== 'undefined') localStorage.setItem('v0id_last_selected_project', proj.id);
-                          loadRepoFiles(proj.id);
+                          if (selectedProjectId !== proj.id) {
+                            const latest = projChats[0];
+                            if (latest) {
+                              selectSession(latest);
+                            } else {
+                              startNewConversation(proj.id);
+                            }
+                          }
                         }}
                         className={`group px-2 py-1.5 rounded-lg text-xs flex items-center justify-between cursor-pointer transition ${
                           isProjActive ? 'bg-white/[0.06] text-gray-100' : 'text-gray-400 hover:text-gray-200 hover:bg-white/[0.04]'
@@ -1570,7 +1628,7 @@ export default function GlobalChatView({
               </button>
             </header>
             <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              <AutomationsView activeProject={currentProjectObj.name} />
+              <AutomationsView activeProject={currentProjectObj.name} projectId={selectedProjectId} />
             </div>
           </div>
         )}
@@ -1862,7 +1920,6 @@ export default function GlobalChatView({
                 )}
 
                 <div
-                  onPaste={handlePaste}
                   className="relative bg-[#14141c] border border-white/[0.1] focus-within:border-amber-500/45 rounded-2xl p-3 shadow-xl transition"
                 >
                   {/* Popover @arquivo */}
@@ -1981,7 +2038,6 @@ export default function GlobalChatView({
                       >
                         <option value="local" className="bg-[#14141c]">OmniRoute (Nuvem)</option>
                         <option value="local_ai" className="bg-[#14141c]">IA Local (Ollama / LM Studio)</option>
-                        <option value="nuvem" className="bg-[#14141c]">Nuvem (Jules)</option>
                       </select>
                       {chatMode === 'local_ai' && (
                         localModels.length > 0 ? (

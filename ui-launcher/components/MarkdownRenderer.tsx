@@ -5,16 +5,22 @@ interface MarkdownRendererProps {
   onCopyCode?: (code: string) => void;
 }
 
+export function sanitizeHref(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (/^(https?:\/\/|mailto:|\/|#)/i.test(trimmed)) return trimmed;
+  return '#';
+}
+
 export function renderInline(text: string): React.ReactNode[] {
   if (!text) return [];
-  // Tokeniza: Imagens, Links, inline code, bold, italic, strikethrough e <br>
-  const tokenRegex = /(!\[.*?\]\(.*?\)|\`.*?\`|\[.*?\]\(.*?\)|\*\*.*?\*\*|__.*?__|(?<!\*)\*.*?\*(?!\*)|(?<!_)_.*?_(?!_)|~~.*?~~|<br\s*\/?>)/g;
+  // Tokeniza: Imagens, Links, inline code, bold, italic (sem quebrar snake_case), strikethrough e <br>
+  const tokenRegex = /(!\[.*?\]\(.*?\)|\`.*?\`|\[.*?\]\(.*?\)|\*\*.*?\*\*|__.*?__|(?<!\*)\*[^*\s](?:[^*]*[^*\s])?\*(?!\*)|(?<![a-zA-Z0-9_])_[^_\s](?:[^_]*[^_\s])?_(?![a-zA-Z0-9_])|~~.*?~~|<br\s*\/?>)/g;
   const parts = text.split(tokenRegex);
 
   return parts.map((part, i) => {
     if (!part) return null;
 
-    // Mídia: ![alt](url) (Suporta Imagem e Vídeo MP4/WebM)
+    // Mídia: ![alt](url) (Suporta Imagem, Vídeo MP4/WebM e Áudio WAV/MP3 apenas por extensão real)
     const mediaMatch = part.match(/^!\[(.*?)\]\((.*?)\)$/);
     if (mediaMatch) {
       const alt = mediaMatch[1];
@@ -22,14 +28,26 @@ export function renderInline(text: string): React.ReactNode[] {
       if (src.includes('/generated/')) {
         src = '/generated/' + src.split('/generated/')[1];
       }
-      const isVideo = src.toLowerCase().endsWith('.mp4') || src.toLowerCase().endsWith('.webm') || alt.toLowerCase().includes('vídeo') || alt.toLowerCase().includes('video');
+      const safeSrc = sanitizeHref(src);
+      const cleanSrcPath = safeSrc.split('?')[0].toLowerCase();
+      const isVideo = /\.(mp4|webm|ogg)$/i.test(cleanSrcPath);
+      const isAudio = /\.(wav|mp3)$/i.test(cleanSrcPath);
+
+      if (isAudio) {
+        return (
+          <span key={i} className="block my-3 p-3 rounded-xl border border-emerald-500/30 bg-[#0c0c16] max-w-md">
+            <span className="block text-[11px] font-mono text-emerald-300 mb-2">🔊 {alt || 'Áudio sintetizado'}</span>
+            <audio src={safeSrc} controls className="w-full h-8" />
+          </span>
+        );
+      }
 
       if (isVideo) {
         return (
           <span key={i} className="block my-3">
             <span className="block overflow-hidden rounded-xl border border-cyan-500/30 bg-[#0c0c16] max-w-lg shadow-2xl group">
               <video
-                src={src}
+                src={safeSrc}
                 controls
                 autoPlay
                 loop
@@ -43,7 +61,7 @@ export function renderInline(text: string): React.ReactNode[] {
                   {alt || 'Vídeo Cinematográfico'}
                 </span>
                 <a
-                  href={src}
+                  href={safeSrc}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2 flex items-center gap-1 shrink-0 font-medium font-mono text-[11px]"
@@ -60,7 +78,7 @@ export function renderInline(text: string): React.ReactNode[] {
         <span key={i} className="block my-3">
           <span className="block overflow-hidden rounded-xl border border-amber-500/30 bg-[#0c0c16] max-w-md shadow-2xl group">
             <img
-              src={src}
+              src={safeSrc}
               alt={alt}
               className="w-full h-auto object-cover max-h-[460px] rounded-t-xl transition-transform duration-300 group-hover:scale-[1.01]"
               loading="lazy"
@@ -68,7 +86,7 @@ export function renderInline(text: string): React.ReactNode[] {
             <span className="p-2.5 px-3 flex items-center justify-between text-xs text-zinc-400 bg-[#12121e] border-t border-zinc-800/80">
               <span className="truncate pr-2 font-mono text-zinc-300">{alt || 'Imagem sintetizada'}</span>
               <a
-                href={src}
+                href={safeSrc}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-amber-400 hover:text-amber-300 underline underline-offset-2 flex items-center gap-1 shrink-0 font-medium font-mono text-[11px]"
@@ -131,13 +149,14 @@ export function renderInline(text: string): React.ReactNode[] {
       );
     }
 
-    // Link: [label](url)
+    // Link: [label](url) — valida protocolo (bloqueia XSS javascript:)
     const linkMatch = part.match(/^\[(.*?)\]\((.*?)\)$/);
     if (linkMatch) {
+      const safe = sanitizeHref(linkMatch[2]);
       return (
         <a
           key={i}
-          href={linkMatch[2]}
+          href={safe}
           target="_blank"
           rel="noopener noreferrer"
           className="text-amber-400 hover:text-amber-300 underline underline-offset-2 transition"
@@ -207,13 +226,13 @@ export default function MarkdownRenderer({ content, onCopyCode }: MarkdownRender
               </div>
               <pre className="p-3.5 text-[11px] font-mono text-gray-200 overflow-x-auto whitespace-pre leading-relaxed">
                 {isDiff ? (
-                  <code>
+                  <code className="block">
                     {code.split('\n').map((line, lidx) => {
-                      let colorClass = 'text-gray-300';
+                      let colorClass = 'text-gray-300 block';
                       if (line.startsWith('+')) colorClass = 'text-emerald-400 bg-emerald-950/25 block px-1 -mx-1 rounded';
                       else if (line.startsWith('-')) colorClass = 'text-rose-400 bg-rose-950/25 block px-1 -mx-1 rounded';
                       else if (line.startsWith('@@')) colorClass = 'text-cyan-400 block font-bold';
-                      return <span key={lidx} className={colorClass}>{line}{'\n'}</span>;
+                      return <span key={lidx} className={colorClass}>{line || ' '}</span>;
                     })}
                   </code>
                 ) : (

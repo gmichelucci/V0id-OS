@@ -1,6 +1,6 @@
 // OmniRouter - Multi-LLM Automatic Rotation with Rate-Limit Hibernation Engine
 import { loadEnv } from './env_loader.js';
-import { callGemini, callOpenAICompatible, callAgyCli, callJules, isAgyAvailable, discoverLocalModels, normalizeOpenAIBaseUrl, isLocalOrLanUrl, RateLimitError } from './providers.js';
+import { callGemini, callOpenAICompatible, callAgyCli, isAgyAvailable, discoverLocalModels, normalizeOpenAIBaseUrl, isLocalOrLanUrl, RateLimitError } from './providers.js';
 import { Gatekeeper } from './gatekeeper.js';
 import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
 
@@ -8,7 +8,7 @@ export class OmniRouter {
   constructor(options = {}) {
     loadEnv();
     this.gatekeeper = new Gatekeeper(options);
-    this.activeProject = options.activeProject || 'Space Tide';
+    this.activeProject = options.activeProject || 'v0id';
     this.onStatus = options.onStatus || console.log;
   }
 
@@ -235,9 +235,6 @@ export class OmniRouter {
   }
 
   async executeRoute(provider, systemPrompt, prompt, options = {}) {
-    if (provider.type === 'jules') {
-      return await callJules(prompt);
-    }
     if (provider.type === 'agy_cli') {
       return callAgyCli(prompt);
     }
@@ -298,15 +295,7 @@ Responda em português natural, fluido, articulado e incrivelmente inteligente (
       let activeCandidates = [];
       let minWaitMs = Infinity;
 
-      if (options.chatMode === 'nuvem') {
-        activeCandidates = [{
-          id: 'jules_cloud',
-          name: 'Jules (Nuvem - GitHub)',
-          tier: 1,
-          type: 'jules',
-          model: 'jules-cloud'
-        }];
-      } else if (options.chatMode === 'local_ai') {
+      if (options.chatMode === 'local_ai') {
         const chosen = options.localModel;
         if (chosen && chosen.baseUrl && chosen.model && isLocalOrLanUrl(chosen.baseUrl)) {
           activeCandidates = [{
@@ -362,8 +351,11 @@ Responda em português natural, fluido, articulado e incrivelmente inteligente (
         }
       }
 
-      // Se todos os provedores elegíveis estiverem em 429, aguarda o reset do primeiro
+      // Se todos os provedores elegíveis estiverem em 429, aguarda o reset do primeiro (ou falha rápido em jobs headless)
       if (activeCandidates.length === 0) {
+        if (options.noHibernationWait) {
+          throw new RateLimitError('Todos os provedores OmniRoute estão em hibernação por limite de cota (429).', Math.ceil((minWaitMs === Infinity ? 65000 : minWaitMs) / 1000));
+        }
         const waitMs = minWaitMs === Infinity ? 65000 : Math.max(1000, minWaitMs);
         const waitSec = Math.ceil(waitMs / 1000);
         this.onStatus?.(`[HIBERNAÇÃO ANTI-LIMITE] Cotas ativas esgotadas! Hibernando por ${waitSec}s até o reset...`);
@@ -408,7 +400,7 @@ Responda em português natural, fluido, articulado e incrivelmente inteligente (
         }
       }
 
-      if (lastErr && lastErr.isRateLimit) {
+      if (lastErr && lastErr.isRateLimit && !options.noHibernationWait) {
         continue;
       }
 

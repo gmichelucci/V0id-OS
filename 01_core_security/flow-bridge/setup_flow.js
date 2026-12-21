@@ -7,14 +7,16 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EDGE_PATHS = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'
 ];
 
 const EDGE_PATH = EDGE_PATHS.find(p => fs.existsSync(p));
-const PROFILE_DIR = path.resolve(process.cwd().includes('ui-launcher') ? '..' : '.', '.flow_browser');
+const PROFILE_DIR = path.resolve(__dirname, '..', '..', '.flow_browser');
 const FLOW_URL = 'https://flow.google.com/';
 const PORT = 9222;
 

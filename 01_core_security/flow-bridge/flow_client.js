@@ -7,9 +7,11 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
-const ROOT_DIR = process.cwd().includes('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const PROFILE_DIR = path.join(ROOT_DIR, '.flow_browser');
 const PORT = 9222;
 const FLOW_DEFAULT_URL = process.env.GOOGLE_FLOW_PROJECT_URL || 'https://flow.google.com/';

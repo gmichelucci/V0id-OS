@@ -13,7 +13,7 @@ console.log(`
   🌑 V0ID OS — TERMINAL AGENT CORE (v0.1.0)
   Bootstrapping Autônomo & Semente Imortal
   WebSocket Server: ws://localhost:7777
-  Projeto Ativo: Space Tide | Nexus DB: Conectado
+  Projeto Ativo: V0id OS | Nexus DB: Conectado
 =====================================================
 `);
 
@@ -37,7 +37,7 @@ wsServer.start();
 
 // 2. Initialize Agent
 const agent = new V0idAgent({
-  activeProject: 'Space Tide',
+  activeProject: 'v0id',
   wsServer
 });
 

@@ -73,6 +73,8 @@ class V0ID_OT_ExportOmniMediaRender(bpy.types.Operator):
         scene = context.scene
         target_dir = scene.v0id_target_path
         model_name = scene.v0id_model_name.strip() or "render_v0id"
+        if target_dir and not os.path.exists(target_dir):
+            os.makedirs(target_dir, exist_ok=True)
         out_path = os.path.join(target_dir, f"{model_name}.png")
 
         scene.render.filepath = out_path

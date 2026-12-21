@@ -62,7 +62,10 @@ RECOMENDAÇÃO: (Nenhuma se aprovado, ou indicação da classe CSS/Tailwind a co
       });
 
       const text = aiRes.text || '';
-      const isApproved = !/ANOMALIA_DETECTADA|quebrado|cortado|colapsado/i.test(text);
+      const statusMatch = text.match(/STATUS\s*:\s*\[?\s*(APROVADO|ANOMALIA_DETECTADA)\s*\]?/i);
+      const isApproved = statusMatch
+        ? statusMatch[1].toUpperCase() === 'APROVADO'
+        : !/ANOMALIA_DETECTADA/i.test(text);
 
       const statusTag = isApproved ? 'APROVADO' : 'ANOMALIA IDENTIFICADA';
       const logLine = `  📸 Visão [${aiRes.providerUsed}]: ${statusTag} -> ${(text.split('\n')[0] || '').slice(0, 80)}`;
@@ -81,7 +84,7 @@ RECOMENDAÇÃO: (Nenhuma se aprovado, ou indicação da classe CSS/Tailwind a co
       inspectionResults.push({
         scene: scene.id,
         name: scene.name,
-        approved: true, // fallback neutro
+        approved: false,
         error: err.message
       });
     }

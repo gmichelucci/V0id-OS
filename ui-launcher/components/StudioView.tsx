@@ -34,22 +34,22 @@ export default function StudioView({
   const renderAppView = () => {
     switch (appId) {
       case 'auto-forge':
-        return <AutoForgeView activeProject={activeProject} />;
+        return <AutoForgeView activeProject={activeProject} projectId={projectId} />;
 
       case 'core':
-        return <CoreSoulView activeProject={activeProject} />;
+        return <CoreSoulView activeProject={activeProject} projectId={projectId} />;
 
       case 'security':
-        return <SecurityView activeProject={activeProject} />;
+        return <SecurityView activeProject={activeProject} projectId={projectId} />;
 
       case 'plugins':
-        return <PluginsMcpAuditView activeProject={activeProject} />;
+        return <PluginsMcpAuditView activeProject={activeProject} projectId={projectId} />;
 
       case 'rules':
-        return <PluginsRulesView activeProject={activeProject} isRulesOnly />;
+        return <PluginsRulesView activeProject={activeProject} projectId={projectId} isRulesOnly />;
 
       case 'automations':
-        return <AutomationsView activeProject={activeProject} />;
+        return <AutomationsView activeProject={activeProject} projectId={projectId} />;
 
       case 'repository':
         return <RepositoryView activeProject={activeProject} projectId={projectId} />;
@@ -83,7 +83,7 @@ export default function StudioView({
         );
 
       case 'research':
-        return <ResearchStudioView activeProject={activeProject} />;
+        return <ResearchStudioView activeProject={activeProject} projectId={projectId} />;
 
       case 'marketing':
         return <MarketingAgencyView activeProject={activeProject} projectId={projectId} />;
@@ -92,6 +92,7 @@ export default function StudioView({
         return (
           <ExecutiveStudioView
             activeProject={activeProject}
+            projectId={projectId}
             studioId="finances"
             studioName={studioName}
           />

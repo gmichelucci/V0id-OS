@@ -133,8 +133,8 @@ async function runSingleCycle(cycleNumber) {
     }
     const healRes = await runSelfHealing(defects, msg => logLive(`  ${msg}`));
     if (healRes.healedCount > 0) {
-      logLive(`  ✨ Auto-Cura: ${healRes.healedCount} melhoria(s) de código aplicadas com sucesso!`);
-      cycleReport += `- **Auto-Cura Ativa:** ${healRes.healedCount} melhorias aplicadas no código (${healRes.items.map(i => i.scene).join(', ')})\n`;
+      logLive(`  ✨ Auto-Cura: ${healRes.healedCount} proposta(s) enfileirada(s) para aprovação humana!`);
+      cycleReport += `- **Auto-Cura Ativa:** ${healRes.healedCount} proposta(s) enfileirada(s) p/ autorização (${healRes.items.map(i => i.scene).join(', ')})\n`;
     } else {
       logLive(`  ✅ Auto-Cura: Nenhuma mutação necessária. Código validado.`);
       cycleReport += `- **Auto-Cura Ativa:** Código íntegro (0 mutações pendentes)\n`;
@@ -144,53 +144,44 @@ async function runSingleCycle(cycleNumber) {
     cycleReport += `- **Auto-Cura Ativa:** Nota -> ${err.message.slice(0, 100)}\n`;
   }
 
-  // 6. Avaliação Cognitiva OmniRoute dos 4 Pilares Soberanos (Consumo de Tokens)
-  logLive(`[6/7] Avaliação Cognitiva OmniRoute dos 4 Pilares Soberanos...`);
+  // 6. Checagem de Saúde e Cotas OmniRoute (sem queimar tokens com prompt descartado; respeita noHibernationWait)
+  logLive(`[6/7] Verificando Saúde e Cotas Disponíveis no OmniRoute...`);
   let tokensExhausted = false;
   try {
     const omniRouterPath = pathToFileURL(path.join(V0ID_ROOT, '01_core_security/omni-router/index.js')).href;
+    const nexusPath = pathToFileURL(path.join(V0ID_ROOT, '03_chat_projects_nexus/nexus-db/nexus.js')).href;
     const { OmniRouter, loadEnv } = await import(omniRouterPath);
+    const { nexus } = await import(nexusPath);
     loadEnv();
     const router = new OmniRouter({
       activeProject: 'global',
       onStatus: (st) => logLive(`    ℹ️ ${st}`)
     });
-
-    const evaluationPrompt = `Você é o V0id OS Autonomous Evolution Core.
-Analise a consistência dos 4 Pilares Soberanos do V0id OS:
-1. Core Security & OmniRouter (Ultra-low latency, Rate limit resilience)
-2. Auto-Forge MCP Radar & REA (Reverse Engineering Automation)
-3. Nexus DB & Chat Global Multi-Turn Memory
-4. UI-Launcher & 14 Estúdios Especializados
-
-Verifique se a arquitetura em V0ID_SPEC.md e SOUL.md está sendo mantida de forma íntegra.
-Responda com uma micro-análise técnica de saúde do sistema em 3 tópicos concisos em português formal.`;
-
-    const aiRes = await router.route(evaluationPrompt, {
-      forceComplex: true,
-      systemPrompt: 'Você é o V0id OS Evolution Agent. Seja altamente analítico, técnico e preciso.'
+    const providers = router.getAvailableProviders({ forceComplex: true });
+    const activeProviders = providers.filter(p => {
+      const hib = nexus.isProviderHibernating(p.id);
+      return !(hib && hib.hibernating);
     });
-
-    logLive(`  🤖 OmniRoute [${aiRes.providerUsed}]: Análise gerada com sucesso (${(aiRes.text || '').length} caracteres).`);
-    cycleReport += `- **OmniRoute Análise:** Provedor ${aiRes.providerUsed} | Modelo ${aiRes.model}\n`;
-  } catch (err) {
-    logLive(`  ⚠️ Aviso ou limite na chamada OmniRoute: ${err.message}`);
-    if (/quota|429|limit|rate|exhausted|hibernaç/i.test(err.message)) {
-      logLive(`  🛑 [LIMITE DE TOKENS DETECTADO] Todas as cotas de tokens foram consumidas.`);
+    if (providers.length > 0 && activeProviders.length === 0) {
       tokensExhausted = true;
-      cycleReport += `- **OmniRoute Status:** TOKENS ESGOTADOS nas cotas do pool\n`;
+      logLive(`  🛑 [LIMITE DE TOKENS DETECTADO] Todos os ${providers.length} provedores estão em hibernação 429.`);
+      cycleReport += `- **OmniRoute Status:** TOKENS ESGOTADOS (${providers.length}/${providers.length} em hibernação)\n`;
     } else {
-      cycleReport += `- **OmniRoute Status:** Aviso -> ${err.message.slice(0, 100)}\n`;
+      logLive(`  🤖 OmniRoute: ${activeProviders.length}/${providers.length} provedor(es) disponíveis (0 tokens desperdiçados).`);
+      cycleReport += `- **OmniRoute Status:** ${activeProviders.length}/${providers.length} provedor(es) ativos\n`;
     }
+  } catch (err) {
+    logLive(`  ⚠️ Aviso na checagem OmniRoute: ${err.message}`);
+    cycleReport += `- **OmniRoute Status:** Aviso -> ${err.message.slice(0, 100)}\n`;
   }
 
-  // 7. Verificação TypeScript, AST Graphify e Git Sync
-  logLive(`[7/7] Verificação Estrita TypeScript, AST (Graphify) e GitHub...`);
+  // 7. Verificação TypeScript, AST Graphify e Política Git (via node tsc.js, sem shell: true)
+  logLive(`[7/7] Verificação Estrita TypeScript, AST (Graphify) e Política Git...`);
   try {
-    const tsRes = spawnSync('npx', ['tsc', '--noEmit'], {
+    const tscJs = path.join(V0ID_ROOT, 'ui-launcher', 'node_modules', 'typescript', 'bin', 'tsc');
+    const tsRes = spawnSync(process.execPath, [tscJs, '--noEmit'], {
       cwd: path.join(V0ID_ROOT, 'ui-launcher'),
       encoding: 'utf8',
-      shell: true,
       timeout: 45000,
       windowsHide: true,
       stdio: 'pipe'
@@ -210,9 +201,9 @@ Responda com uma micro-análise técnica de saúde do sistema em 3 tópicos conc
   }
 
   try {
-    spawnSync('graphify', ['update', '.'], {
+    const graphifyBin = process.platform === 'win32' ? 'graphify.exe' : 'graphify';
+    spawnSync(graphifyBin, ['update', '.'], {
       cwd: V0ID_ROOT,
-      shell: true,
       timeout: 60000,
       windowsHide: true,
       stdio: 'pipe'
@@ -221,26 +212,10 @@ Responda com uma micro-análise técnica de saúde do sistema em 3 tópicos conc
     cycleReport += `- **Graphify AST:** 100% Sincronizado\n`;
   } catch {}
 
-  try {
-    const gitStatus = spawnSync('git', ['status', '--porcelain'], { cwd: V0ID_ROOT, encoding: 'utf8', windowsHide: true });
-    if (gitStatus.stdout && gitStatus.stdout.trim()) {
-      spawnSync('git', ['add', '.'], { cwd: V0ID_ROOT, windowsHide: true });
-      spawnSync('git', ['commit', '-m', `chore(evolution): cycle #${cycleNumber} E2E interactive, vision audit & sync`], { cwd: V0ID_ROOT, windowsHide: true });
-      const pushRes = spawnSync('git', ['push', 'origin', 'main'], { cwd: V0ID_ROOT, timeout: 30000, windowsHide: true });
-      if (pushRes.status === 0) {
-        logLive(`  ✅ Git: Ciclo #${cycleNumber} enviado com sucesso para GitHub!`);
-        cycleReport += `- **Git Sync:** Ciclo #${cycleNumber} enviado com sucesso para origin/main\n`;
-      } else {
-        logLive(`  ℹ️ Git Push: Retornou código ${pushRes.status}`);
-        cycleReport += `- **Git Sync:** Commit local realizado (push pendente de rede)\n`;
-      }
-    } else {
-      logLive(`  ✅ Git: Repositório limpo e sincronizado.`);
-      cycleReport += `- **Git Sync:** Código limpo e sincronizado\n`;
-    }
-  } catch (err) {
-    cycleReport += `- **Git Sync:** Nota -> ${err.message.slice(0, 100)}\n`;
-  }
+  // Politica de Seguranca V0id OS: NUNCA faz git commit/push automatico sem autorizacao humana.
+  // Propostas de auto-melhora ficam na fila SQLite (improvement_proposals) apos passar no Security Scan.
+  logLive(`  🛡️ Git Sync automatico desativado por politica de autorizacao (propostas aguardam aprovacao na UI).`);
+  cycleReport += `- **Git Policy:** Alteracoes nunca sao commitadas/enviadas sem autorizacao humana.\n`;
 
   appendLog(cycleReport);
   logLive(`\n✅ Ciclo #${cycleNumber} registrado em EVOLUTION_LOG.md\n`);

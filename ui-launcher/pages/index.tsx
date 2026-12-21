@@ -30,8 +30,8 @@ const APPS: AppItem[] = [
     name: 'Chat Global',
     category: 'Controle',
     icon: '💬',
-    desc: 'Orquestrador Supremo com Pipelines Multi-Estúdio automatizados.',
-    status: 'Conectado ao OmniRoute e WebSocket :7777',
+    desc: 'Orquestrador ReAct autônomo com 15 ferramentas, visão e IA local.',
+    status: 'OmniRoute + IA Local (Ollama / LM Studio)',
     glowClass: 'glow-controle'
   },
   {
@@ -39,8 +39,8 @@ const APPS: AppItem[] = [
     name: 'Core Soul',
     category: 'Controle',
     icon: '🧠',
-    desc: 'V0id Master Blueprint (V0ID_SPEC.md) e .env com cotas 120B.',
-    status: 'Memória de gostos aprendidos [APPROVED_GOLD]',
+    desc: 'Blueprint (V0ID_SPEC.md), SOUL.md, .env com hot-reload e telemetria real.',
+    status: 'Telemetria OmniRoute & [APPROVED_GOLD]',
     glowClass: 'glow-controle'
   },
   {
@@ -48,8 +48,8 @@ const APPS: AppItem[] = [
     name: 'Auto-Forge',
     category: 'Controle',
     icon: '⚡',
-    desc: 'Radar de MCPs na web, REA e scanner diário agendado para 06:00 AM.',
-    status: '6 ferramentas com score técnico',
+    desc: 'Radar real GitHub + Hugging Face e instalação direta no catálogo de plugins.',
+    status: 'Descoberta via GitHub & HF API',
     glowClass: 'glow-controle'
   },
   {
@@ -57,8 +57,8 @@ const APPS: AppItem[] = [
     name: 'Segurança Sandbox',
     category: 'Controle',
     icon: '🛡️',
-    desc: 'Jaula Docker de teste, Semgrep SAST e trava de saque financeiro.',
-    status: 'Zero conexões não autorizadas (Lock ativo)',
+    desc: 'Auditoria estática SAST real e feed de guardrails (DANGEROUS_CMD / aprovações).',
+    status: 'Loopback + CSRF + Approval Gate',
     glowClass: 'glow-controle'
   },
 
@@ -68,8 +68,8 @@ const APPS: AppItem[] = [
     name: 'Plugins MCP',
     category: 'Infra',
     icon: '🔌',
-    desc: 'Auditoria de Integrações, consumo de recursos e diagnóstico.',
-    status: '6 Servidores MCP Operacionais',
+    desc: 'Catálogo persistido no SQLite de integrações, gateways MCP e extensões.',
+    status: 'Persistido no Nexus DB',
     glowClass: 'glow-infra'
   },
   {
@@ -77,17 +77,17 @@ const APPS: AppItem[] = [
     name: 'Regras do Sistema',
     category: 'Infra',
     icon: '📜',
-    desc: 'Gerenciador de modos: Caveman, Sem Censura e Anti-Ghost Write.',
-    status: 'Modo Caveman & AST ativos',
+    desc: 'Regras sincronizadas em tempo real com Chat Global e SOUL.md.',
+    status: 'Sincronizado com SOUL.md',
     glowClass: 'glow-infra'
   },
   {
     id: 'automations',
-    name: 'Automações n8n',
+    name: 'Automações',
     category: 'Infra',
     icon: '🤖',
-    desc: 'Fluxos agendados em background e robôs autônomos 24/7.',
-    status: 'Fila de background em espera',
+    desc: 'Loop de auto-evolução, checkpoints Git reais e fluxos executáveis salvos.',
+    status: 'Motor Background + Fluxos SQLite',
     glowClass: 'glow-infra'
   },
   {
@@ -95,8 +95,8 @@ const APPS: AppItem[] = [
     name: 'Repository Hub',
     category: 'Infra',
     icon: '📦',
-    desc: 'Pontes reais com GitHub (código) e armazenamento em nuvem (mídias e assets).',
-    status: 'Sincronizador Git + GDrive Ativo',
+    desc: 'Operações Git reais no projeto ativo e backup recursivo para pasta local/Drive.',
+    status: 'Git CLI + Backup Recursivo',
     glowClass: 'glow-infra'
   },
 
@@ -106,8 +106,8 @@ const APPS: AppItem[] = [
     name: 'Code Studio',
     category: 'Estúdio',
     icon: '💻',
-    desc: 'Criador de software com Prompt Improver, editor e terminal.',
-    status: 'Ponte agy/Jules e Live Preview',
+    desc: 'Editor de arquivos real, Live Preview e Agente Construtor sincronizado.',
+    status: 'Editor + Preview + Chat Persistido',
     glowClass: 'glow-estudio'
   },
   {
@@ -115,8 +115,8 @@ const APPS: AppItem[] = [
     name: 'Game Studio Engine',
     category: 'Estúdio',
     icon: '🎮',
-    desc: 'Engine completa: Hierarquia, Viewport 2D/3D, Física e Playtest.',
-    status: 'Workbench Visual e Inspetor Ativo',
+    desc: 'Godot 4 + C++ Scaffold, cena JSON/TSCN, Playtest 2D, Blender Headless e REA.',
+    status: 'Godot 4 + Blender + Playtest',
     glowClass: 'glow-estudio'
   },
   {
@@ -124,8 +124,8 @@ const APPS: AppItem[] = [
     name: 'OmniMedia Studio',
     category: 'Estúdio',
     icon: '🎬',
-    desc: 'Workstation unificada: Cofre IP-Adapter, FLUX.1, F5-TTS e Vídeo.',
-    status: '4 Bancadas Multimodais Prontas',
+    desc: 'Forja real FLUX/Nano Banana, áudio .WAV nativo, vídeo FFmpeg e Cofre do projeto.',
+    status: 'Imagem + Áudio + Vídeo Reais',
     glowClass: 'glow-estudio'
   },
   {
@@ -133,8 +133,8 @@ const APPS: AppItem[] = [
     name: 'Research Studio',
     category: 'Estúdio',
     icon: '🔬',
-    desc: 'Radar de Papers em tempo real com relatórios técnicos e scores.',
-    status: 'Sincronizado com Auto-Forge',
+    desc: 'Pesquisa real na Web/GitHub/StackOverflow/Wikipedia com síntese LLM e SQLite.',
+    status: 'Web Search + Síntese Persistida',
     glowClass: 'glow-estudio'
   },
   {
@@ -142,8 +142,8 @@ const APPS: AppItem[] = [
     name: 'Marketing Agency',
     category: 'Negócios',
     icon: '📢',
-    desc: 'Vinculação com Instagram Graph API e gerador de READMEs GitHub.',
-    status: 'Calendário de Posts Conectado',
+    desc: 'Gerador real de README/Posts via LLM lendo o projeto + fila salva no SQLite.',
+    status: 'README IA + Fila Persistida',
     glowClass: 'glow-negocios'
   },
   {
@@ -151,8 +151,8 @@ const APPS: AppItem[] = [
     name: 'Finanças & Caixa',
     category: 'Negócios',
     icon: '💰',
-    desc: 'Fluxo financeiro real (saldo inicial zero) e radar Compras.gov.br.',
-    status: 'Clean Slate • Saldo R$ 0,00',
+    desc: 'Livro-caixa real no SQLite + consulta oficial à API pública do PNCP.',
+    status: 'Ledger SQLite + API PNCP Oficial',
     glowClass: 'glow-negocios'
   }
 ];
@@ -186,16 +186,25 @@ export default function LauncherPage() {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  // Carrega projetos reais do banco SQLite
+  const selectActiveProject = (id: string) => {
+    setActiveProjectId(id);
+    if (typeof window !== 'undefined') {
+      try { localStorage.setItem('v0id_last_selected_project', id); } catch {}
+    }
+  };
+
+  // Carrega projetos reais do banco SQLite e sincroniza com localStorage compartilhado
   const loadProjects = async () => {
     try {
       const res = await fetch('/api/projects');
       const data = await res.json();
       if (data.projects && data.projects.length > 0) {
         setProjects(data.projects);
-        if (!data.projects.some((p: ProjectItem) => p.id === activeProjectId)) {
-          setActiveProjectId(data.projects[0].id);
-        }
+        const saved = typeof window !== 'undefined' ? localStorage.getItem('v0id_last_selected_project') : null;
+        const preferred = (saved && data.projects.some((p: ProjectItem) => p.id === saved))
+          ? saved
+          : (data.projects.some((p: ProjectItem) => p.id === activeProjectId) ? activeProjectId : data.projects[0].id);
+        setActiveProjectId(preferred);
       } else {
         setProjects([]);
         setActiveProjectId('global');
@@ -229,25 +238,37 @@ export default function LauncherPage() {
     return () => window.removeEventListener('mousemove', handleMouseMove);
   }, []);
 
-  // Smooth Rotation Interpolation (Inertia Damping)
+  // Smooth Rotation Interpolation (para o rAF assim que estabiliza — zero gasto em idle)
   useEffect(() => {
-    let animId: number;
+    let animId: number | null = null;
     const loop = () => {
+      let settled = false;
       setRotation(prev => {
         const diff = targetRotation - prev;
-        if (Math.abs(diff) < 0.0005) return targetRotation;
+        if (Math.abs(diff) < 0.0005) {
+          settled = true;
+          return targetRotation;
+        }
         return prev + diff * 0.09;
       });
-      animId = requestAnimationFrame(loop);
+      if (!settled) {
+        animId = requestAnimationFrame(loop);
+      } else {
+        animId = null;
+      }
     };
     animId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(animId);
+    return () => {
+      if (animId !== null) cancelAnimationFrame(animId);
+    };
   }, [targetRotation]);
 
-  // Keyboard navigation: Left and Right arrows
+  // Keyboard navigation: Left and Right arrows (desativado quando modal ou estúdio está aberto)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (selectedStudio) return;
+      if (selectedStudio || newProjectModal) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowLeft') {
         setTargetRotation(r => r + (2 * Math.PI) / APPS.length);
       } else if (e.key === 'ArrowRight') {
@@ -256,7 +277,7 @@ export default function LauncherPage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedStudio]);
+  }, [selectedStudio, newProjectModal]);
 
   // =========================================================================
   // 60fps 4K Photorealistic Gargantua Black Hole Canvas Renderer
@@ -331,10 +352,18 @@ export default function LauncherPage() {
     }
 
     const render = () => {
+      if (document.hidden) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
       const parent = canvas.parentElement;
       if (!parent) return;
       const w = parent.clientWidth;
       const h = parent.clientHeight;
+      if (w === 0 || h === 0) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
       const cx = w / 2;
       const cy = h / 2;
       t += 0.016;
@@ -411,20 +440,28 @@ export default function LauncherPage() {
       animId = requestAnimationFrame(render);
     };
 
+    if (selectedStudio) {
+      return () => {
+        window.removeEventListener('resize', resizeCanvas);
+      };
+    }
+
     animId = requestAnimationFrame(render);
 
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', resizeCanvas);
     };
-  }, []);
+  }, [selectedStudio]);
 
-  // Carousel Interactions (Wheel & Drag)
+  // Carousel Interactions (Wheel & Drag — bloqueado enquanto modal estiver aberto)
   const handleWheel = (e: React.WheelEvent) => {
+    if (newProjectModal) return;
     setTargetRotation(r => r + e.deltaY * 0.0022);
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
+    if (newProjectModal) return;
     isDraggingRef.current = true;
     startXRef.current = e.clientX;
     lastRotRef.current = targetRotation;
@@ -468,7 +505,7 @@ export default function LauncherPage() {
         setNewProjDesc('');
         setNewProjectModal(false);
         await loadProjects();
-        setActiveProjectId(data.project.id);
+        selectActiveProject(data.project.id);
       } else {
         showToast(`Erro: ${data.error}`);
       }
@@ -496,7 +533,7 @@ export default function LauncherPage() {
         const linkData = await linkRes.json();
         if (linkData.success && linkData.project) {
           await loadProjects();
-          setActiveProjectId(linkData.project.id);
+          selectActiveProject(linkData.project.id);
           showToast(`Projeto "${linkData.project.name}" aberto!`);
         } else {
           showToast(linkData.error || 'Falha ao vincular pasta');
@@ -516,18 +553,19 @@ export default function LauncherPage() {
     }
   };
 
-  // Excluir projeto real
+  // Desvincular projeto do banco (preserva arquivos no disco com segurança)
   const handleDeleteProject = async () => {
-    if (activeProjectId === 'global') return;
+    if (activeProjectId === 'global' || activeProjectId === 'v0id') return;
     const currentProj = projects.find(p => p.id === activeProjectId);
-    if (!confirm(`Deseja realmente excluir o projeto "${currentProj?.name}" e apagar seus arquivos físicos no Windows?`)) {
+    if (!confirm(`Desvincular o projeto "${currentProj?.name}" do V0id OS? (Os arquivos na pasta do disco NÃO serão apagados)`)) {
       return;
     }
     try {
-      const res = await fetch(`/api/projects?id=${activeProjectId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/projects?id=${encodeURIComponent(activeProjectId)}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.success) {
         showToast(data.message);
+        selectActiveProject('global');
         await loadProjects();
       } else {
         showToast(`Erro: ${data.error}`);
@@ -557,7 +595,10 @@ export default function LauncherPage() {
         projectId={activeProjectObj.id}
         studioName={selectedStudio.name}
         appId={selectedStudio.id}
-        onBackToLauncher={() => setSelectedStudio(null)}
+        onBackToLauncher={() => {
+          setSelectedStudio(null);
+          loadProjects();
+        }}
       />
     );
   }
@@ -604,7 +645,7 @@ export default function LauncherPage() {
                 if (e.target.value === '__NEW__') {
                   setNewProjectModal(true);
                 } else {
-                  setActiveProjectId(e.target.value);
+                  selectActiveProject(e.target.value);
                   const p = projects.find(item => item.id === e.target.value);
                   showToast(`Contexto alterado para [${p?.name || e.target.value}]`);
                 }
@@ -647,11 +688,11 @@ export default function LauncherPage() {
               <span>Abrir Pasta</span>
             </button>
 
-            {activeProjectId !== 'global' && (
+            {activeProjectId !== 'global' && activeProjectId !== 'v0id' && (
               <button
                 onClick={handleDeleteProject}
                 className="text-xs font-semibold bg-red-950/30 hover:bg-red-900/40 text-red-300 border border-red-700/40 px-2.5 py-1.5 rounded-xl transition flex items-center gap-1 cursor-pointer"
-                title="Exclui o projeto do SQLite e do disco"
+                title="Desvincular projeto do V0id (preserva arquivos no disco)"
               >
                 <span>🗑️</span>
               </button>

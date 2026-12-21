@@ -25,11 +25,23 @@ export default function IntegratedTerminalDrawer({
   ]);
   const [cmdInput, setCmdInput] = useState('');
   const [isRunning, setIsRunning] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{ cmd: string; reason: string; ruleId?: string } | null>(null);
   const [cmdHistoryList, setCmdHistoryList] = useState<string[]>([]);
   const [historyPointer, setHistoryPointer] = useState<number>(-1);
 
   const terminalScrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setHistory([
+      {
+        cmd: 'init',
+        output: `V0id OS Sovereign Terminal Console.\nEscopo ativo: [${projectName}] (${projectPath || 'raiz'})\nPronto para comandos PowerShell.`,
+        exitCode: 0,
+        time: new Date().toLocaleTimeString()
+      }
+    ]);
+  }, [projectId, projectName, projectPath]);
 
   useEffect(() => {
     if (isOpen && terminalScrollRef.current) {
@@ -38,28 +50,36 @@ export default function IntegratedTerminalDrawer({
     }
   }, [isOpen, history]);
 
-  const executeCommand = async (commandToRun: string) => {
+  const executeCommand = async (commandToRun: string, confirmed = false) => {
     const trimmed = commandToRun.trim();
     if (!trimmed || isRunning) return;
 
     if (trimmed === 'clear' || trimmed === 'cls') {
       setHistory([]);
       setCmdInput('');
+      setPendingConfirm(null);
       return;
     }
 
     setIsRunning(true);
-    setCmdInput('');
-    setCmdHistoryList(prev => [...prev, trimmed]);
-    setHistoryPointer(-1);
+    setPendingConfirm(null);
+    if (!confirmed) {
+      setCmdInput('');
+      setCmdHistoryList(prev => [...prev, trimmed]);
+      setHistoryPointer(-1);
+    }
 
     try {
       const res = await fetch('/api/projects?action=run_terminal_cmd', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cmd: trimmed, id: projectId })
+        body: JSON.stringify({ cmd: trimmed, id: projectId, confirmed })
       });
       const data = await res.json();
+      if (data.approvalRequired) {
+        setPendingConfirm({ cmd: trimmed, reason: data.reason || 'Comando com efeito colateral', ruleId: data.ruleId });
+        return;
+      }
       setHistory(prev => [
         ...prev,
         {
@@ -189,6 +209,33 @@ export default function IntegratedTerminalDrawer({
             </pre>
           </div>
         ))}
+        {pendingConfirm && (
+          <div className="p-2.5 rounded-lg bg-amber-950/50 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] text-amber-200">
+              <span className="font-bold">⚠️ Autorização necessária ({pendingConfirm.ruleId || 'RISKY'}):</span> {pendingConfirm.reason}
+              <code className="ml-2 px-1.5 py-0.5 rounded bg-black/50 text-amber-300">{pendingConfirm.cmd}</code>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => executeCommand(pendingConfirm.cmd, true)}
+                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] cursor-pointer"
+              >
+                Autorizar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHistory(prev => [...prev, { cmd: pendingConfirm.cmd, output: 'Cancelado pelo usuário.', exitCode: 130, time: new Date().toLocaleTimeString() }]);
+                  setPendingConfirm(null);
+                }}
+                className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-gray-300 text-[10px] cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
         {isRunning && (
           <div className="flex items-center gap-2 text-amber-400 text-[11px] animate-pulse">
             <span>⚙️</span>

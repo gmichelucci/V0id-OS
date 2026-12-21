@@ -2,12 +2,16 @@
 // Exclusive tier: ultra-fast and high-quota models (Gemini Flash -> Groq -> Cerebras)
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { callGemini, callOpenAICompatible } from './providers.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const V0ID_ROOT = path.resolve(__dirname, '..', '..');
 
 export class Gatekeeper {
   constructor(options = {}) {
-    this.soulPath = options.soulPath || path.resolve(process.cwd(), 'SOUL.md');
-    this.specPath = options.specPath || path.resolve(process.cwd(), 'V0ID_SPEC.md');
+    this.soulPath = options.soulPath || path.join(V0ID_ROOT, 'SOUL.md');
+    this.specPath = options.specPath || path.join(V0ID_ROOT, 'V0ID_SPEC.md');
     this.modelTier = 'fast_flash';
   }
 
@@ -99,7 +103,7 @@ export class Gatekeeper {
     return null;
   }
 
-  compileSuperPrompt(userPrompt, activeProject = 'Space Tide', options = {}) {
+  compileSuperPrompt(userPrompt, activeProject = 'v0id', options = {}) {
     const isCaveman = options.cavemanMode === true;
 
     if (isCaveman) {
@@ -111,7 +115,7 @@ ${userPrompt.trim()}`;
     return userPrompt.trim();
   }
 
-  async process(input, activeProject = 'Space Tide', options = {}) {
+  async process(input, activeProject = 'v0id', options = {}) {
     const complexity = this.classifyComplexity(input);
     const isSimple = complexity === 'simple';
     const isModerate = complexity === 'moderate';

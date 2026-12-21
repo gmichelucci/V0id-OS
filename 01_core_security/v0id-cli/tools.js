@@ -7,6 +7,14 @@ const execFileAsync = promisify(execFile);
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { flowBridge } from '../flow-bridge/flow_client.js';
+import {
+  analyzeCommand,
+  checkFileAccess,
+  redactSecrets,
+  maskEnvContent,
+  validateOutboundUrl,
+  scanUntrustedContent
+} from '../security-guard/guard.js';
 
 /** Resolve e injeta git.exe no PATH no Windows (cobre atualizações do GitHub Desktop). */
 export function ensureGitInPath() {
@@ -122,15 +130,14 @@ export const DANGEROUS_CMD = new RegExp([
   String.raw`\bgit\s+push\b[^|;&]*\s(--force|-f)\b`
 ].join('|'), 'i');
 
-// Comandos com efeitos colaterais relevantes (apagar arquivos, git push/reset, instalar pacotes, matar processos)
+// Comandos com efeitos colaterais relevantes (usa motor central de firewall de comandos)
 export function getRiskyCommandReason(cmd) {
-  if (!cmd || typeof cmd !== 'string') return null;
-  if (/\b(remove-item|rm|del|rd|rmdir|erase|unlink)\b/i.test(cmd)) return 'Apagar arquivos ou pastas';
-  if (/\bgit\s+(push|reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--|branch\s+-D)\b/i.test(cmd)) return 'Alteração remota ou destrutiva no Git';
-  if (/\b(npm|pnpm|yarn)\s+(install|i|add|uninstall|remove)\b|\b(pip|pip3)\s+(install|uninstall)\b|\b(winget|choco|scoop)\s+(install|uninstall|upgrade)\b/i.test(cmd)) return 'Instalar ou remover pacotes';
-  if (/\b(taskkill|stop-process)\b/i.test(cmd)) return 'Encerrar processo do sistema';
+  const verdict = analyzeCommand(cmd);
+  if (verdict.verdict === 'approve') return verdict.reason;
   return null;
 }
+
+export { analyzeCommand, checkFileAccess, redactSecrets, validateOutboundUrl, scanUntrustedContent };
 
 export function pruneOldScreenshots(dir, maxKeep = 20) {
   try {
@@ -177,36 +184,41 @@ function killTree(pid) {
 export function createSnapshot(filePath) {
   try {
     const fullPath = path.isAbsolute(filePath) ? filePath : resolveV0idPath(filePath);
-    if (fs.existsSync(fullPath)) {
-      const content = fs.readFileSync(fullPath, 'utf8');
-      const snapId = `snap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      snapshotRegistry.set(snapId, { filePath: fullPath, content, timestamp: Date.now() });
+    const exists = fs.existsSync(fullPath);
+    const content = exists ? fs.readFileSync(fullPath, 'utf8') : '';
+    const isNewFile = !exists;
+    const snapId = `snap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const record = { filePath: fullPath, content, isNewFile, timestamp: Date.now() };
+    snapshotRegistry.set(snapId, record);
 
-      // Persiste no disco para compartilhamento entre processos e sobrevivência a reinicializações
-      const cwd = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
-      const snapDir = path.resolve(cwd, '03_chat_projects_nexus', 'nexus-db', 'snapshots');
-      fs.mkdirSync(snapDir, { recursive: true });
-      fs.writeFileSync(path.join(snapDir, `${snapId}.json`), JSON.stringify({ filePath: fullPath, content, timestamp: Date.now() }), 'utf8');
+    // Persiste no disco para compartilhamento entre processos e sobrevivência a reinicializações
+    const snapDir = path.resolve(v0idRootDir(), '03_chat_projects_nexus', 'nexus-db', 'snapshots');
+    fs.mkdirSync(snapDir, { recursive: true });
+    fs.writeFileSync(path.join(snapDir, `${snapId}.json`), JSON.stringify(record), 'utf8');
 
-      return snapId;
-    }
+    return snapId;
   } catch {}
   return null;
 }
 
 export function rollbackSnapshot(snapId) {
+  const snapDir = path.resolve(v0idRootDir(), '03_chat_projects_nexus', 'nexus-db', 'snapshots');
+  const snapFile = path.resolve(snapDir, `${snapId}.json`);
   let item = snapshotRegistry.get(snapId);
-  if (!item) {
-    const cwd = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
-    const snapFile = path.resolve(cwd, '03_chat_projects_nexus', 'nexus-db', 'snapshots', `${snapId}.json`);
-    if (fs.existsSync(snapFile)) {
-      try {
-        item = JSON.parse(fs.readFileSync(snapFile, 'utf8'));
-      } catch {}
-    }
+  if (!item && fs.existsSync(snapFile)) {
+    try {
+      item = JSON.parse(fs.readFileSync(snapFile, 'utf8'));
+    } catch {}
   }
   if (!item) throw new Error(`Snapshot expirado ou não encontrado: ${snapId}`);
-  fs.writeFileSync(item.filePath, item.content, 'utf8');
+  if (item.isNewFile) {
+    if (fs.existsSync(item.filePath)) fs.unlinkSync(item.filePath);
+  } else {
+    fs.mkdirSync(path.dirname(item.filePath), { recursive: true });
+    fs.writeFileSync(item.filePath, item.content, 'utf8');
+  }
+  snapshotRegistry.delete(snapId);
+  try { if (fs.existsSync(snapFile)) fs.unlinkSync(snapFile); } catch {}
   return `OK: Alteração no arquivo ${path.basename(item.filePath)} revertida com sucesso!`;
 }
 
@@ -218,8 +230,7 @@ export function recordSnapshotAfter(snapId, newContent) {
       item.newContent = newContent;
       snapshotRegistry.set(snapId, item);
     }
-    const cwd = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
-    const snapFile = path.resolve(cwd, '03_chat_projects_nexus', 'nexus-db', 'snapshots', `${snapId}.json`);
+    const snapFile = path.resolve(v0idRootDir(), '03_chat_projects_nexus', 'nexus-db', 'snapshots', `${snapId}.json`);
     if (fs.existsSync(snapFile)) {
       try {
         const diskItem = JSON.parse(fs.readFileSync(snapFile, 'utf8'));
@@ -230,24 +241,29 @@ export function recordSnapshotAfter(snapId, newContent) {
   } catch {}
 }
 
-export function listSnapshots(limit = 20) {
-  const cwd = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
-  const snapDir = path.resolve(cwd, '03_chat_projects_nexus', 'nexus-db', 'snapshots');
+export function listSnapshots(limit = 20, projectRoot = null) {
+  const snapDir = path.resolve(v0idRootDir(), '03_chat_projects_nexus', 'nexus-db', 'snapshots');
   if (!fs.existsSync(snapDir)) return [];
+  const normRoot = projectRoot ? path.resolve(projectRoot).toLowerCase() : null;
   const files = fs.readdirSync(snapDir).filter(f => f.endsWith('.json'));
   const list = [];
   for (const f of files) {
     try {
       const data = JSON.parse(fs.readFileSync(path.join(snapDir, f), 'utf8'));
+      if (normRoot && data.filePath) {
+        const resolved = path.resolve(data.filePath).toLowerCase();
+        if (resolved !== normRoot && !resolved.startsWith(normRoot + path.sep)) continue;
+      }
       list.push({
         id: f.replace('.json', ''),
         filePath: data.filePath,
         fileName: path.basename(data.filePath),
         timestamp: data.timestamp,
-        hasOld: !!data.content,
+        isNewFile: !!data.isNewFile,
+        hasOld: !data.isNewFile && !!data.content,
         hasNew: !!data.newContent,
-        oldContent: data.content,
-        newContent: data.newContent
+        oldContent: data.content || '',
+        newContent: data.newContent || ''
       });
     } catch {}
   }
@@ -258,18 +274,26 @@ export const tools = {
   read_file: (args = {}) => {
     const rawPath = args.filePath || args.filepath || args.path || args.file;
     if (!rawPath) throw new Error('read_file: parâmetro filePath ausente.');
-    const fullPath = resolveV0idPath(rawPath);
+    const fullPath = resolveV0idPath(rawPath, args.projectRoot);
+    const access = checkFileAccess(fullPath, 'read');
+    if (!access.allowed) {
+      throw new Error(`BLOQUEADO pelo Security Guard: ${access.reason}`);
+    }
     if (!fs.existsSync(fullPath)) {
       throw new Error(`File not found: ${rawPath} (buscado em ${fullPath})`);
     }
-    const content = fs.readFileSync(fullPath, 'utf8');
+    let content = fs.readFileSync(fullPath, 'utf8');
+    if (access.redactEnv) {
+      content = `# [V0ID DLP: Valores secretos mascarados automaticamente para proteger suas chaves]\n${maskEnvContent(content)}`;
+    }
     const lines = content.split('\n');
     const start = args.startLine ? Math.max(1, args.startLine) : 1;
     const end = args.endLine ? Math.min(lines.length, args.endLine) : lines.length;
 
-    // Se o arquivo for muito longo e nenhuma faixa foi pedida, lê até 350 linhas a partir de startLine com aviso claro
-    if (!args.endLine && end - start + 1 > 350) {
-      const last = start + 349;
+    // Se o arquivo for muito longo e nenhuma faixa foi pedida, lê até 350 linhas (ou 1000 se RTK Slim estiver OFF)
+    const maxLines = args.rtkSlim === false ? 1000 : 350;
+    if (!args.endLine && end - start + 1 > maxLines) {
+      const last = start + maxLines - 1;
       const slice = lines.slice(start - 1, last).join('\n');
       return `${slice}\n\n... [Arquivo longo: mostrando linhas ${start} a ${last} de ${lines.length}. Use startLine e endLine para ler outras seções com precisão.]`;
     }
@@ -281,7 +305,11 @@ export const tools = {
     if (!rawPath) throw new Error('write_file: parâmetro filePath ausente.');
     const content = args.content !== undefined ? args.content : (args.code !== undefined ? args.code : args.text);
     if (content === undefined || content === null) throw new Error('write_file: parâmetro content ausente.');
-    const fullPath = resolveV0idPath(rawPath);
+    const fullPath = resolveV0idPath(rawPath, args.projectRoot);
+    const access = checkFileAccess(fullPath, 'write');
+    if (!access.allowed) {
+      throw new Error(`BLOQUEADO pelo Security Guard: ${access.reason}`);
+    }
     const snapId = createSnapshot(fullPath);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
     fs.writeFileSync(fullPath, String(content), 'utf8');
@@ -299,7 +327,11 @@ export const tools = {
   apply_diff: (args = {}) => {
     const rawPath = args.filePath || args.filepath || args.path || args.file;
     if (!rawPath) throw new Error('apply_diff: parâmetro filePath ausente.');
-    const fullPath = resolveV0idPath(rawPath);
+    const fullPath = resolveV0idPath(rawPath, args.projectRoot);
+    const access = checkFileAccess(fullPath, 'write');
+    if (!access.allowed) {
+      throw new Error(`BLOQUEADO pelo Security Guard: ${access.reason}`);
+    }
     if (!fs.existsSync(fullPath)) {
       throw new Error(`File not found: ${rawPath}`);
     }
@@ -340,7 +372,7 @@ export const tools = {
       const type = e.isDirectory() ? '[DIR]' : '[FILE]';
       return `${type.padEnd(7)} ${e.name}`;
     }).join('\n');
-    return compressOutput(formatted, 60);
+    return args.rtkSlim === false ? formatted : compressOutput(formatted, 60);
   },
 
   search_code: (args = {}) => {
@@ -357,7 +389,7 @@ export const tools = {
         const out = execFileSync('git', [...base.slice(0, 1), ...extra, ...base.slice(1), ...excludes], {
           cwd: dir, encoding: 'utf8', timeout: 15000, maxBuffer: 20 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore']
         });
-        return compressOutput(out.trim(), 80);
+        return args.rtkSlim === false ? out.trim() : compressOutput(out.trim(), 80);
       } catch (err) {
         if (err.status === 1) return `Nenhum resultado para "${query}" em ${dir}.`; // git grep: 1 = sem matches
       }
@@ -366,16 +398,37 @@ export const tools = {
   },
 
   find_files: (args = {}) => {
-    const pattern = args.pattern || args.glob || '*';
+    const rawPattern = String(args.pattern || args.glob || '*').trim() || '*';
     const root = getActiveProjectRoot(args.projectRoot);
     const dir = args.dirPath ? resolveV0idPath(args.dirPath, root) : root;
-    try {
-      const psCmd = `Get-ChildItem -Path "${dir}" -Recurse -Filter "${pattern}" -Exclude node_modules,.next,.git -ErrorAction SilentlyContinue | Select-Object -First 45 -ExpandProperty FullName`;
-      const out = execSync(psCmd, { cwd: dir, shell: 'powershell.exe', encoding: 'utf8', timeout: 15000 });
-      return compressOutput(out.trim() || 'Nenhum arquivo encontrado com esse padrão.', 45);
-    } catch (e) {
-      return `find_files falhou: ${e.message}`;
-    }
+    if (!fs.existsSync(dir)) return `Diretório não encontrado: ${dir}`;
+    // Walk nativo em Node.js (zero shell / imune a Command Injection)
+    const skip = new Set(['node_modules', '.next', '.git', '.godot', 'dist', 'build', '.flow_browser', '__pycache__']);
+    const escaped = rawPattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+    const matcher = new RegExp(`^${escaped}$`, 'i');
+    const matches = [];
+    const maxMatches = args.rtkSlim === false ? 200 : 45;
+    const walk = (cur, depth = 0) => {
+      if (depth > 8 || matches.length >= maxMatches) return;
+      let entries;
+      try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        if (matches.length >= maxMatches) break;
+        if (skip.has(e.name)) continue;
+        const full = path.join(cur, e.name);
+        if (e.isDirectory()) {
+          walk(full, depth + 1);
+        } else {
+          const rel = path.relative(dir, full).replace(/\\/g, '/');
+          if (matcher.test(e.name) || matcher.test(rel)) {
+            matches.push(full);
+          }
+        }
+      }
+    };
+    walk(dir);
+    if (matches.length === 0) return 'Nenhum arquivo encontrado com esse padrão.';
+    return args.rtkSlim === false ? matches.join('\n') : compressOutput(matches.join('\n'), 45);
   },
 
   generate_image: async (args = {}) => {
@@ -637,14 +690,25 @@ export const tools = {
     // Áudio: tom ambiente sintético (senoides via lavfi), não é Flow Music
     const audioSynth = `aevalsrc=exprs='0.16*sin(2*PI*55*t)+0.08*sin(2*PI*110*t)+0.05*sin(2*PI*220*t+sin(2*PI*0.1*t))':s=44100,afade=t=in:ss=0:d=1,afade=t=out:st=${duration - 1}:d=1`;
 
-    const cmd = `ffmpeg -y -loop 1 -t ${duration} -i "${sourceImgPath}" -f lavfi -t ${duration} -i "${audioSynth}" -filter_complex "[0:v]${filter},format=yuv420p[v];[1:a]volume=1.0[a]" -map "[v]" -map "[a]" -c:v libx264 -preset fast -crf 20 -c:a aac -b:a 192k -shortest "${publicVideoPath}"`;
+    // Execução segura sem shell interpolation via execFileSync('ffmpeg', [...])
+    const ffmpegArgs = [
+      '-y', '-loop', '1', '-t', String(duration), '-i', sourceImgPath,
+      '-f', 'lavfi', '-t', String(duration), '-i', audioSynth,
+      '-filter_complex', `[0:v]${filter},format=yuv420p[v];[1:a]volume=1.0[a]`,
+      '-map', '[v]', '-map', '[a]',
+      '-c:v', 'libx264', '-preset', 'fast', '-crf', '20',
+      '-c:a', 'aac', '-b:a', '192k', '-shortest', publicVideoPath
+    ];
 
     try {
-      execSync(cmd, { stdio: 'pipe' });
-    } catch (ffmpegErr) {
-      // Fallback sem áudio se lavfi der erro no sistema
-      const fallbackCmd = `ffmpeg -y -loop 1 -t ${duration} -i "${sourceImgPath}" -vf "${filter},format=yuv420p" -c:v libx264 -preset fast -crf 20 "${publicVideoPath}"`;
-      execSync(fallbackCmd, { stdio: 'pipe' });
+      execFileSync('ffmpeg', ffmpegArgs, { stdio: 'pipe', windowsHide: true });
+    } catch {
+      const fallbackArgs = [
+        '-y', '-loop', '1', '-t', String(duration), '-i', sourceImgPath,
+        '-vf', `${filter},format=yuv420p`,
+        '-c:v', 'libx264', '-preset', 'fast', '-crf', '20', publicVideoPath
+      ];
+      execFileSync('ffmpeg', fallbackArgs, { stdio: 'pipe', windowsHide: true });
     }
 
     try {
@@ -661,11 +725,9 @@ export const tools = {
   run_command: (args = {}) => {
     const command = args.command || args.cmd;
     if (!command) throw new Error('run_command: parâmetro command ausente.');
-    if (DANGEROUS_CMD.test(command)) {
-      throw new Error(`BLOQUEADO pelo guarda de segurança (comando destrutivo/irreversível): "${command}". Não tente contornar. Explique ao usuário o que pretende fazer; se ele quiser, ele executa manualmente no Terminal Integrado.`);
-    }
-    if (new RegExp(`\\b(taskkill|stop-process|kill)\\b[^\\r\\n]*(?:${process.pid}|${process.ppid})\\b`, 'i').test(command)) {
-      throw new Error(`BLOQUEADO: o comando tentou encerrar o próprio processo do servidor V0id OS (PID ${process.pid}). Nunca encerre a porta 3000 nem o servidor que está atendendo esta conversa.`);
+    const verdict = analyzeCommand(command, { selfPid: process.pid, parentPid: process.ppid });
+    if (verdict.verdict === 'block' || DANGEROUS_CMD.test(command)) {
+      throw new Error(`BLOQUEADO pelo Security Firewall [${verdict.ruleId || 'DANGEROUS_CMD'}]: ${verdict.reason || 'comando destrutivo/perigoso'}. Não tente contornar.`);
     }
     const root = getActiveProjectRoot(args.projectRoot);
     const cwd = args.cwd ? resolveV0idPath(args.cwd, root) : root;
@@ -679,7 +741,8 @@ export const tools = {
         : spawn('/bin/sh', ['-c', command], { cwd, detached: true });
       const entry = { id, command, cwd, pid: proc.pid, log: [], exitCode: null, startedAt: Date.now() };
       const push = (d) => {
-        entry.log.push(...String(d).split(/\r?\n/).filter(l => l.trim()));
+        const clean = redactSecrets(String(d));
+        entry.log.push(...clean.split(/\r?\n/).filter(l => l.trim()));
         if (entry.log.length > 400) entry.log.splice(0, entry.log.length - 400);
       };
       proc.stdout.on('data', push);
@@ -700,11 +763,12 @@ export const tools = {
         timeout: args.timeoutMs || 45000,
         shell: isWindows ? 'powershell.exe' : '/bin/sh'
       });
-      return compressOutput(raw, 120);
+      const scrubbed = redactSecrets(raw);
+      return args.rtkSlim === false ? scrubbed : compressOutput(scrubbed, 120);
     } catch (err) {
-      const stdout = err.stdout ? compressOutput(err.stdout, 60) : '';
-      const stderr = err.stderr ? compressOutput(err.stderr, 60) : '';
-      throw new Error(`Command failed with code ${err.status}\nSTDOUT: ${stdout}\nSTDERR: ${stderr}\nError: ${err.message}`);
+      const stdout = err.stdout ? (args.rtkSlim === false ? redactSecrets(String(err.stdout)) : compressOutput(redactSecrets(String(err.stdout)), 60)) : '';
+      const stderr = err.stderr ? (args.rtkSlim === false ? redactSecrets(String(err.stderr)) : compressOutput(redactSecrets(String(err.stderr)), 60)) : '';
+      throw new Error(`Command failed with code ${err.status}\nSTDOUT: ${stdout}\nSTDERR: ${stderr}\nError: ${redactSecrets(err.message)}`);
     }
   },
 
@@ -714,16 +778,16 @@ export const tools = {
     const cwd = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
     try {
       if (action === 'update') {
-        const out = execSync('graphify update .', { cwd, encoding: 'utf8', timeout: 60000 });
+        const out = execFileSync('graphify', ['update', '.'], { cwd, encoding: 'utf8', timeout: 60000, windowsHide: true });
         return compressOutput(out, 30);
       }
       if (action === 'query') {
         const q = query || 'arquitetura geral';
-        const out = execFileSync('graphify', ['query', q], { cwd, encoding: 'utf8', timeout: 30000 }); // sem shell: query não injeta comandos
+        const out = execFileSync('graphify', ['query', q], { cwd, encoding: 'utf8', timeout: 30000, windowsHide: true });
         return compressOutput(out, 40);
       }
       if (action === 'stats') {
-        const out = execSync('graphify stats', { cwd, encoding: 'utf8', timeout: 15000 });
+        const out = execFileSync('graphify', ['stats'], { cwd, encoding: 'utf8', timeout: 15000, windowsHide: true });
         return compressOutput(out, 30);
       }
       return `Ação do graphify desconhecida: ${action}. Use 'query', 'update' ou 'stats'.`;
@@ -751,21 +815,42 @@ export const tools = {
     for (const r of gh.items || []) parts.push(`• [GitHub ★${r.stargazers_count}] ${r.full_name}: ${(r.description || '').slice(0, 140)} — ${r.html_url}`);
     for (const s of wiki.query?.search || []) parts.push(`• [Wikipedia] ${s.title}: ${strip(s.snippet).slice(0, 160)} — https://en.wikipedia.org/wiki/${encodeURIComponent(s.title.replace(/ /g, '_'))}`);
     if (parts.length === 0) return `Nenhum resultado para "${query}". Tente termos em inglês ou mais curtos.`;
-    return `Resultados para "${query}" (use fetch_web na URL mais promissora para ler o conteúdo):\n\n${parts.join('\n')}`;
+    const rawSearch = `Resultados para "${query}" (use fetch_web na URL mais promissora para ler o conteúdo):\n\n${parts.join('\n')}`;
+    return scanUntrustedContent(rawSearch, `web_search:${query}`).wrapped;
   },
 
   fetch_web: async (args = {}) => {
     const rawUrl = args.url || args.link;
     if (!rawUrl) throw new Error('fetch_web: parâmetro url ausente.');
+    const ssrfCheck = await validateOutboundUrl(rawUrl, { allowLocalhost: false });
+    if (!ssrfCheck.allowed) {
+      throw new Error(`BLOQUEADO pelo SSRF Guard: ${ssrfCheck.reason}`);
+    }
     try {
       const res = await fetch(rawUrl, {
+        redirect: 'manual',
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
         },
         signal: AbortSignal.timeout(15000)
       });
-      const text = await res.text();
-      return capChars(htmlToText(text));
+      // Valida redirect contra SSRF (impede open-redirect -> 169.254.169.254 ou 127.0.0.1)
+      if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+        const nextUrl = new URL(res.headers.get('location'), rawUrl).href;
+        const redirCheck = await validateOutboundUrl(nextUrl, { allowLocalhost: false });
+        if (!redirCheck.allowed) {
+          throw new Error(`BLOQUEADO pelo SSRF Guard (redirect): ${redirCheck.reason}`);
+        }
+        const res2 = await fetch(nextUrl, {
+          redirect: 'error',
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+          signal: AbortSignal.timeout(15000)
+        });
+        const text2 = capChars(htmlToText(await res2.text()));
+        return scanUntrustedContent(text2, nextUrl).wrapped;
+      }
+      const text = capChars(htmlToText(await res.text()));
+      return scanUntrustedContent(text, rawUrl).wrapped;
     } catch (err) {
       return `Falha ao carregar [${rawUrl}]: ${err.message}`;
     }
@@ -793,6 +878,10 @@ export const tools = {
   browser: async (args = {}) => {
     const url = args.url;
     if (!url || !/^https?:\/\//i.test(url)) throw new Error('browser: parâmetro url ausente ou não começa com http(s)://');
+    const urlCheck = await validateOutboundUrl(url, { allowLocalhost: true });
+    if (!urlCheck.allowed) {
+      throw new Error(`BLOQUEADO pelo Browser SSRF Guard: ${urlCheck.reason}`);
+    }
     const exe = BROWSER_PATHS.find(p => fs.existsSync(p));
     if (!exe) throw new Error('browser: Edge/Chrome não encontrado no sistema.');
     const width = Number(args.width) || 1280;
@@ -803,9 +892,9 @@ export const tools = {
       `--window-size=${width},${height}`, '--virtual-time-budget=6000'];
 
     if (args.action === 'dom' || args.action === 'text') {
-      // Async (execFileAsync): não bloqueia o event loop do Next.js se a URL apontar para o próprio localhost:3000
       const { stdout: html } = await execFileAsync(exe, [...base, '--dump-dom', url], { encoding: 'utf8', timeout: 40000, maxBuffer: 50 * 1024 * 1024 });
-      return capChars(htmlToText(html)) || '(página renderizou sem texto)';
+      const extracted = capChars(htmlToText(html)) || '(página renderizou sem texto)';
+      return scanUntrustedContent(extracted, url).wrapped;
     }
 
     const dir = path.resolve(v0idRootDir(), 'ui-launcher', 'public', 'generated');
@@ -823,7 +912,7 @@ export const tools = {
     if (!rawPath) throw new Error('view_image: parâmetro filePath ausente.');
     const fullPath = rawPath.startsWith('/generated/')
       ? path.resolve(v0idRootDir(), 'ui-launcher', 'public', rawPath.slice(1))
-      : resolveV0idPath(rawPath);
+      : resolveV0idPath(rawPath, args.projectRoot);
     if (!fs.existsSync(fullPath)) throw new Error(`view_image: arquivo não encontrado: ${fullPath}`);
     if (!/\.(png|jpe?g|webp|gif)$/i.test(fullPath)) throw new Error('view_image: formato suportado: png, jpg, webp, gif.');
     return `OK: imagem ${path.basename(fullPath)} anexada para análise visual.\n[IMAGE_PATH:${fullPath}]`;

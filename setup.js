@@ -18,30 +18,25 @@ console.log('⚡ V0ID OS — ASSISTENTE DE INSTALAÇÃO & ONBOARDING AUTOMÁTICO
 console.log('================================================================');
 console.log(`📁 Diretório de Instalação: ${ROOT_DIR}\n`);
 
-// 1. Validação de Versão do Node
+// 1. Validação de Versão do Node (node:sqlite exige >= 22.5)
 const nodeVer = process.version;
-const major = parseInt(nodeVer.replace('v', '').split('.')[0], 10);
-if (major < 18) {
-  console.error(`[ERRO] Node.js 18 ou superior é obrigatório. Versão detectada: ${nodeVer}`);
+const [major, minor] = nodeVer.replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+if (major < 22 || (major === 22 && minor < 5)) {
+  console.error(`[ERRO] Node.js 22.5 ou superior é obrigatório (node:sqlite). Versão detectada: ${nodeVer}`);
   process.exit(1);
 }
 console.log(`[1/5] ✅ Node.js detectado: ${nodeVer}`);
 
-// 2. Criação automática de .env a partir de .env.example
+// 2. Criação automática de .env canônico na raiz a partir de .env.example
 console.log('[2/5] 🔑 Verificando configurações de ambiente (.env)...');
 const envExamplePath = path.join(ROOT_DIR, '.env.example');
 const envPath = path.join(ROOT_DIR, '.env');
-const uiEnvPath = path.join(UI_DIR, '.env');
 
 if (!fs.existsSync(envPath) && fs.existsSync(envExamplePath)) {
   fs.copyFileSync(envExamplePath, envPath);
-  console.log('       Criado arquivo .env a partir de .env.example (sem chaves pessoais)');
+  console.log('       Criado arquivo .env na raiz a partir de .env.example (sem chaves pessoais)');
 }
-if (!fs.existsSync(uiEnvPath) && fs.existsSync(envExamplePath)) {
-  fs.copyFileSync(envExamplePath, uiEnvPath);
-  console.log('       Sincronizado .env em ui-launcher/.env');
-}
-console.log('      ✅ Configurações de ambiente prontas.');
+console.log('      ✅ Configurações de ambiente prontas (.env único na raiz).');
 
 // 3. Instalação de Dependências
 console.log('[3/5] 📦 Instalando dependências do núcleo e estúdios...');

@@ -1,20 +1,27 @@
 // V0id CLI - Recursive Self-Command Autopilot Agent with Anti-Ghost-Write Engine
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { OmniRouter, TOOL_DEFINITIONS } from '../omni-router/index.js';
-import { tools } from './tools.js';
-import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
+import { tools, analyzeCommand } from './tools.js';
+import { nexus as defaultNexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const V0ID_ROOT = path.resolve(__dirname, '..', '..');
 
 export class V0idAgent {
   constructor(options = {}) {
+    this.activeProject = options.activeProject || 'v0id';
+    this.db = options.nexus || defaultNexus;
+    this.allowRiskyCommands = options.allowRiskyCommands === true;
     this.router = options.router || new OmniRouter({
-      activeProject: options.activeProject || 'Space Tide',
+      activeProject: this.activeProject,
       onStatus: (msg) => this.log(msg)
     });
     this.ws = options.wsServer || null;
     this.isRunning = false;
     this.activeTask = null;
-    this.specPath = path.resolve(process.cwd(), 'V0ID_SPEC.md');
+    this.specPath = path.join(V0ID_ROOT, 'V0ID_SPEC.md');
   }
 
   log(msg) {
@@ -135,10 +142,10 @@ export class V0idAgent {
   }
 
   // Step 1: Break goal into sequential micro-tasks
-  async planGoal(goalDescription) {
+  async planGoal(goalDescription, projectId = null) {
     this.log(`[AUTOPILOT] Planejando objetivo: "${goalDescription}"...`);
     const goalId = 'goal_' + Date.now();
-    nexus.createGoal(goalId, goalDescription, `Objetivo iniciado via /goal`);
+    this.db.createGoal(goalId, goalDescription, `Objetivo iniciado via /goal`, projectId || this.activeProject || 'v0id');
 
     const prompt = `Você é o planejador mestre do V0id OS.
 Quebre o seguinte objetivo em uma lista de 3 a 6 micro-tarefas sequenciais e executáveis.
@@ -170,7 +177,7 @@ ${goalDescription}`;
     }
 
     for (const t of tasks) {
-      nexus.enqueueTask(goalId, t.step, t.prompt);
+      this.db.enqueueTask(goalId, t.step, t.prompt);
     }
 
     this.log(`[AUTOPILOT] ${tasks.length} micro-tarefas enfileiradas com sucesso no Nexus DB.`);
@@ -184,14 +191,14 @@ ${goalDescription}`;
     this.log(`[AUTOPILOT] Iniciando loop recursivo de auto-comando...`);
 
     while (this.isRunning) {
-      const task = nexus.getNextPendingTask();
+      const task = this.db.getNextPendingTask();
       if (!task) {
         this.log(`[AUTOPILOT] Fila de tarefas vazia. Sistema pronto.`);
         break;
       }
 
       this.activeTask = task;
-      nexus.updateTaskStatus(task.id, 'IN_PROGRESS');
+      this.db.updateTaskStatus(task.id, 'IN_PROGRESS');
       this.log(`\n==================================================`);
       this.log(`[TAREFA #${task.id} | PASSO ${task.step_order}] ${task.self_prompt}`);
       this.log(`==================================================`);
@@ -267,9 +274,24 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
           }
 
           // Execute extracted tools
+          const projRoot = this.db.getProjectRoot(this.activeProject) || undefined;
           for (const call of toolCalls) {
+            if (call.tool === 'run_command' && !this.allowRiskyCommands) {
+              const cmdStr = String(call.args?.command || call.args?.cmd || '');
+              const verdict = analyzeCommand(cmdStr, { selfPid: process.pid, parentPid: process.ppid });
+              if (verdict.verdict === 'block' || verdict.verdict === 'approve') {
+                this.db.logSecurityEvent({
+                  projectId: this.activeProject,
+                  severity: verdict.verdict === 'block' ? 'critical' : 'warn',
+                  category: verdict.ruleId || 'AUTOPILOT_FIREWALL',
+                  detail: `Autopilot bloqueou [${verdict.verdict}] "${cmdStr}": ${verdict.reason}`,
+                  actionTaken: 'blocked'
+                });
+                throw new Error(`Autopilot recusou comando [${verdict.ruleId}]: ${verdict.reason} (exige autorização interativa).`);
+              }
+            }
             this.log(`[TOOL CALL] Executando ${call.tool}...`);
-            const toolResult = await tools[call.tool](call.args);
+            const toolResult = await tools[call.tool]({ ...(call.args || {}), projectRoot: projRoot });
             this.log(`[TOOL RESULT] ${toolResult}`);
             executedToolsCount++;
           }
@@ -286,7 +308,7 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
 
       // Checkpoint Enforcement: Can ONLY be marked DONE if tools were actually executed!
       if (success && executedToolsCount > 0) {
-        nexus.updateTaskStatus(task.id, 'DONE', {
+        this.db.updateTaskStatus(task.id, 'DONE', {
           completedAt: new Date().toISOString(),
           toolsExecuted: executedToolsCount
         });
@@ -295,9 +317,18 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
           this.ws.broadcast({ type: 'task_done', taskId: task.id, toolsExecuted: executedToolsCount });
         }
       } else {
-        nexus.updateTaskStatus(task.id, 'FAILED', null, lastError || 'Ghost Write: Zero ferramentas executadas');
+        this.db.updateTaskStatus(task.id, 'FAILED', null, lastError || 'Ghost Write: Zero ferramentas executadas');
         this.log(`[FALHA] Tarefa #${task.id} abortada: ${lastError}. Checkpoint falso proibido.`);
       }
+
+      // Atualiza o status do objetivo pai quando todas as micro-tarefas terminam
+      try {
+        const goalTasks = this.db.getTasksByGoal(task.goal_id);
+        if (goalTasks.length > 0 && goalTasks.every(t => t.status === 'DONE' || t.status === 'FAILED')) {
+          const allDone = goalTasks.every(t => t.status === 'DONE');
+          this.db.updateGoalStatus(task.goal_id, allDone ? 'DONE' : 'FAILED');
+        }
+      } catch {}
 
       // Memory Clean: Reset short-term conversation context to prevent token explosion
       this.activeTask = null;
@@ -308,7 +339,7 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
 
   // Step 4: Resume pending tasks from previous session
   async resumeIfPending() {
-    const nextTask = nexus.getNextPendingTask();
+    const nextTask = this.db.getNextPendingTask();
     if (nextTask) {
       this.log(`[AUTOPILOT] Tarefas pendentes detectadas no Nexus DB. Retomando backlog...`);
       await this.runLoop();

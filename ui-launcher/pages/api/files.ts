@@ -1,12 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import fs from 'node:fs';
 import path from 'node:path';
-import { exec } from 'node:child_process';
-// @ts-ignore
-import { DatabaseSync } from 'node:sqlite';
-
-const DB_PATH = path.resolve(process.cwd(), '../03_chat_projects_nexus/nexus-db/nexus.db');
-const VAULT_ROOT = path.resolve(process.cwd(), '../projetos');
+import { execFile } from 'node:child_process';
+import { getGuardModule, getNexus, resolveProjectDir, safeResolve } from '../../lib/v0idServer';
 
 export const config = {
   api: {
@@ -17,47 +13,28 @@ export const config = {
 };
 
 const IGNORED_NAMES = new Set([
-  'node_modules', '.git', '.next', 'dist', 'build', '.godot', '__pycache__', 
+  'node_modules', '.git', '.next', 'dist', 'build', '.godot', '__pycache__',
   '.cache', '.turbo', '.idea', '.vscode', 'coverage', 'out', 'bin', 'obj', '.flow_browser'
 ]);
 
 const TEXT_EXTS = new Set([
-  '.js', '.ts', '.tsx', '.jsx', '.json', '.md', '.txt', '.html', '.css', '.py', '.rs', '.go',
-  '.gd', '.tscn', '.tres', '.yaml', '.yml', '.toml', '.env', '.sh', '.bat', '.ps1', '.sql',
-  '.c', '.cpp', '.h', '.hpp', '.cs', '.xml', '.cfg', '.ini', '.svelte', '.vue', '.mjs', '.cjs', '.dockerfile'
+  '.js', '.ts', '.tsx', '.jsx', '.json', '.md', '.txt', '.html', '.css', '.scss', '.py', '.rs', '.go',
+  '.gd', '.tscn', '.tres', '.yaml', '.yml', '.toml', '.env', '.sh', '.bat', '.ps1', '.sql', '.svg',
+  '.c', '.cpp', '.h', '.hpp', '.cs', '.xml', '.cfg', '.ini', '.svelte', '.vue', '.mjs', '.cjs', '.dockerfile', '.log', '.csv'
 ]);
 
-function safeResolve(baseDir: string, ...segments: string[]): string | null {
-  const root = path.resolve(baseDir);
-  const target = path.resolve(root, ...segments);
-  const rel = path.relative(root, target);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
-  return target;
-}
+const EXTENSIONLESS_TEXT = new Set([
+  'dockerfile', 'makefile', 'license', 'readme', 'procfile', 'gemfile',
+  '.gitignore', '.gitattributes', '.env', '.env.example', '.env.local', '.editorconfig', '.npmrc', '.prettierrc', '.eslintrc'
+]);
 
-function getProjectFolder(id: string): string | null {
-  const cleanId = String(id || 'global').toLowerCase().trim();
-  if (cleanId === 'global' || cleanId === 'geral') {
-    return null;
-  }
-  if (cleanId === 'v0id') {
-    return path.resolve(process.cwd(), '..');
-  }
-  try {
-    if (fs.existsSync(DB_PATH)) {
-      const db = new DatabaseSync(DB_PATH);
-      const row = db.prepare('SELECT type, sync_target FROM projects WHERE id = ?').get(cleanId) as any;
-      if (row && row.type === 'local' && row.sync_target?.startsWith('local:')) {
-        const localPath = row.sync_target.substring(6).trim();
-        if (fs.existsSync(localPath)) return localPath;
-      }
-    }
-  } catch {}
-  const candidate = path.resolve(VAULT_ROOT, cleanId);
-  if (fs.existsSync(candidate)) {
-    return candidate;
-  }
-  return null;
+const PREVIEW_MEDIA_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.ico', '.mp4', '.webm', '.wav', '.mp3', '.ogg']);
+const MAX_INLINE_BASE64_BYTES = 5 * 1024 * 1024; // 5 MB (evita OOM em binários grandes)
+
+function isTextFileName(name: string): boolean {
+  const lower = path.basename(name).toLowerCase();
+  const ext = path.extname(lower);
+  return TEXT_EXTS.has(ext) || EXTENSIONLESS_TEXT.has(lower);
 }
 
 function scanDir(dir: string, baseDir: string, depth = 0, maxDepth = 6, state = { count: 0, limit: 1200 }): any[] {
@@ -79,8 +56,8 @@ function scanDir(dir: string, baseDir: string, depth = 0, maxDepth = 6, state = 
         let stat;
         try { stat = fs.statSync(full); } catch { continue; }
         const ext = path.extname(e.name).toLowerCase();
-        const isText = TEXT_EXTS.has(ext);
-        const isMedia = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.mp4', '.webm', '.wav', '.mp3', '.glb', '.gltf', '.ico'].includes(ext);
+        const isText = isTextFileName(e.name);
+        const isMedia = PREVIEW_MEDIA_EXTS.has(ext) || ext === '.glb' || ext === '.gltf';
         list.push({
           name: e.name,
           relPath: rel,
@@ -99,16 +76,22 @@ function scanDir(dir: string, baseDir: string, depth = 0, maxDepth = 6, state = 
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
-    const projectId = (req.query.projectId as string) || 'v0id';
-    const projDir = getProjectFolder(projectId);
+    const projectId = String((req.query.projectId as string) || 'v0id').toLowerCase().trim();
+    const projDir = await resolveProjectDir(projectId);
 
     if (!projDir) {
       if (projectId === 'global' || projectId === 'geral') {
-        return res.status(200).json({
-          success: true,
-          files: [],
-          projectDir: null,
-          message: 'Modo Geral ativo (nenhum repositório vinculado).'
+        if (req.method === 'GET' && !req.query.file) {
+          return res.status(200).json({
+            success: true,
+            files: [],
+            projectDir: null,
+            message: 'Modo Geral ativo (nenhum repositório vinculado).'
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          error: 'Modo Geral não possui pasta vinculada. Selecione um projeto ou vincule uma pasta antes de ler/gravar arquivos.'
         });
       }
       return res.status(404).json({ error: `Repositório "${projectId}" não possui pasta associada.` });
@@ -118,13 +101,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       fs.mkdirSync(projDir, { recursive: true });
     }
 
-    // 1. ACTION: ABRIR ARQUIVO NO PROGRAMA PADRÃO DO WINDOWS
+    // 1. ACTION: ABRIR ARQUIVO NO PROGRAMA PADRÃO DO WINDOWS (via env var, sem shell/cmd metacharacter injection)
     if (req.method === 'POST' && req.query.action === 'open_local') {
-      const { relPath } = req.body;
+      const { relPath } = req.body || {};
       const fullPath = relPath ? safeResolve(projDir, String(relPath)) : null;
       if (!fullPath) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
+      const { checkFileAccess } = await getGuardModule();
+      const access = checkFileAccess(fullPath, 'read');
+      if (!access.allowed) return res.status(403).json({ error: access.reason });
       if (fs.existsSync(fullPath)) {
-        exec(`start "" "${fullPath}"`, () => {});
+        execFile(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:V0ID_OPEN_TARGET'],
+          { windowsHide: true, env: { ...process.env, V0ID_OPEN_TARGET: fullPath } },
+          () => {}
+        );
         return res.status(200).json({ success: true, message: `Arquivo aberto no Windows: ${fullPath}` });
       }
       return res.status(404).json({ error: 'Arquivo não encontrado' });
@@ -136,47 +127,86 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (fileReq) {
         const target = safeResolve(projDir, fileReq);
         if (!target) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
+        const { checkFileAccess, maskEnvContent } = await getGuardModule();
+        const access = checkFileAccess(target, 'read');
+        if (!access.allowed) return res.status(403).json({ error: access.reason });
         if (!fs.existsSync(target)) return res.status(404).json({ error: 'Arquivo não encontrado' });
 
+        const stat = fs.statSync(target);
         const ext = path.extname(target).toLowerCase();
-        const isText = TEXT_EXTS.has(ext);
+        const isText = isTextFileName(target);
 
         if (isText) {
-          const content = fs.readFileSync(target, 'utf8');
-          return res.status(200).json({ success: true, content, isText: true, path: fileReq });
+          if (stat.size > 2 * 1024 * 1024) {
+            const fd = fs.openSync(target, 'r');
+            const buf = Buffer.alloc(200 * 1024);
+            const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+            fs.closeSync(fd);
+            const rawSlice = buf.subarray(0, bytesRead).toString('utf8');
+            const maskedSlice = access.redactEnv ? maskEnvContent(rawSlice) : rawSlice;
+            return res.status(200).json({
+              success: true,
+              content: maskedSlice + `\n\n... [Arquivo grande: ${(stat.size / 1048576).toFixed(2)} MB — exibindo os primeiros 200 KB]`,
+              isText: true,
+              envMasked: access.redactEnv,
+              truncated: true,
+              size: stat.size,
+              path: fileReq
+            });
+          }
+          const rawContent = fs.readFileSync(target, 'utf8');
+          const content = access.redactEnv ? maskEnvContent(rawContent) : rawContent;
+          return res.status(200).json({ success: true, content, isText: true, envMasked: access.redactEnv, size: stat.size, path: fileReq });
         } else {
-          // Send base64 for media preview
-          const buffer = fs.readFileSync(target);
+          // Só serializa base64 para mídias leves (<= 5 MB), evitando OOM em .mp4/.zip/.db grandes
+          if (PREVIEW_MEDIA_EXTS.has(ext) && stat.size <= MAX_INLINE_BASE64_BYTES) {
+            const buffer = fs.readFileSync(target);
+            return res.status(200).json({
+              success: true,
+              base64: buffer.toString('base64'),
+              isText: false,
+              ext,
+              size: buffer.length,
+              path: fileReq
+            });
+          }
           return res.status(200).json({
             success: true,
-            base64: buffer.toString('base64'),
+            base64: null,
             isText: false,
+            tooLarge: stat.size > MAX_INLINE_BASE64_BYTES,
             ext,
-            size: buffer.length,
+            size: stat.size,
             path: fileReq
           });
         }
       }
 
-      // Se nenhum arquivo específico for pedido, lista todos os arquivos reais da pasta
       const files = scanDir(projDir, projDir);
       return res.status(200).json({ success: true, files, projectDir: projDir });
     }
 
-    // 3. PUT: SALVAR EDIÇÕES DE TEXTO/CÓDIGO DE VERDADE NO DISCO
+    // 3. PUT: SALVAR EDIÇÕES DE TEXTO/CÓDIGO DE VERDADE NO DISCO (com Security Guard)
     if (req.method === 'PUT') {
-      const { relPath, content } = req.body;
+      const { relPath, content } = req.body || {};
       if (!relPath) return res.status(400).json({ error: 'relPath é obrigatório' });
       const target = safeResolve(projDir, String(relPath));
       if (!target) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
+      const { checkFileAccess } = await getGuardModule();
+      const access = checkFileAccess(target, 'write');
+      if (!access.allowed) {
+        const nexus = await getNexus();
+        nexus.logSecurityEvent({ projectId, severity: 'critical', category: 'SENSITIVE_FILE_WRITE_BLOCK', detail: `PUT /api/files bloqueado em ${relPath}: ${access.reason}`, actionTaken: 'blocked' });
+        return res.status(403).json({ error: access.reason });
+      }
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, content, 'utf8');
+      fs.writeFileSync(target, String(content ?? ''), 'utf8');
       return res.status(200).json({ success: true, message: `Arquivo [${relPath}] gravado com sucesso no disco.` });
     }
 
-    // 4. POST: UPLOAD OU COLAR PRINT / IMAGEM NO PROJETO
+    // 4. POST: UPLOAD OU COLAR PRINT / IMAGEM NO PROJETO (com Security Guard)
     if (req.method === 'POST') {
-      const { filename, base64Data, folder = 'assets' } = req.body;
+      const { filename, base64Data, folder = 'assets' } = req.body || {};
       if (!filename || !base64Data) {
         return res.status(400).json({ error: 'filename e base64Data são obrigatórios' });
       }
@@ -184,25 +214,39 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const targetDir = safeResolve(projDir, String(folder));
       const targetFile = targetDir ? safeResolve(targetDir, path.basename(String(filename))) : null;
       if (!targetDir || !targetFile) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
+      const { checkFileAccess } = await getGuardModule();
+      const access = checkFileAccess(targetFile, 'write');
+      if (!access.allowed) {
+        const nexus = await getNexus();
+        nexus.logSecurityEvent({ projectId, severity: 'critical', category: 'SENSITIVE_FILE_WRITE_BLOCK', detail: `POST /api/files bloqueado em ${filename}: ${access.reason}`, actionTaken: 'blocked' });
+        return res.status(403).json({ error: access.reason });
+      }
       fs.mkdirSync(targetDir, { recursive: true });
 
-      const cleanBase64 = base64Data.replace(/^data:[a-zA-Z0-9_\-\/]+;base64,/, '');
+      const cleanBase64 = String(base64Data).replace(/^data:[a-zA-Z0-9_\-\/]+;base64,/, '');
       const buffer = Buffer.from(cleanBase64, 'base64');
       fs.writeFileSync(targetFile, buffer);
 
       return res.status(201).json({
         success: true,
         message: `Arquivo [${filename}] salvo com sucesso na pasta ${folder}.`,
-        relPath: `${folder}/${filename}`
+        relPath: `${folder}/${path.basename(String(filename))}`
       });
     }
 
-    // 5. DELETE: EXCLUIR ARQUIVO NO DISCO
+    // 5. DELETE: EXCLUIR ARQUIVO NO DISCO (com Security Guard)
     if (req.method === 'DELETE') {
       const fileReq = (req.query.file as string) || req.body?.relPath;
       if (!fileReq) return res.status(400).json({ error: 'file é obrigatório' });
       const target = safeResolve(projDir, String(fileReq));
       if (!target) return res.status(403).json({ error: 'Caminho fora do projeto bloqueado' });
+      const { checkFileAccess } = await getGuardModule();
+      const access = checkFileAccess(target, 'write');
+      if (!access.allowed) {
+        const nexus = await getNexus();
+        nexus.logSecurityEvent({ projectId, severity: 'critical', category: 'SENSITIVE_FILE_WRITE_BLOCK', detail: `DELETE /api/files bloqueado em ${fileReq}: ${access.reason}`, actionTaken: 'blocked' });
+        return res.status(403).json({ error: access.reason });
+      }
       if (fs.existsSync(target)) {
         fs.unlinkSync(target);
         return res.status(200).json({ success: true, message: `Arquivo [${fileReq}] excluído com sucesso.` });

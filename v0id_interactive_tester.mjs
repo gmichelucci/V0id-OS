@@ -6,7 +6,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { spawn, execSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import WebSocket from 'ws';
 import { SCENES } from './v0id_capture_scenes.mjs';
 
@@ -24,7 +24,8 @@ export class EdgeCDPClient {
   }
 
   async start() {
-    const tmpProfile = path.join(os.tmpdir(), `v0id_edge_test_${Date.now()}`);
+    this.tmpProfile = path.join(os.tmpdir(), `v0id_edge_test_${Date.now()}`);
+    const tmpProfile = this.tmpProfile;
     this.edgeProcess = spawn(EDGE_PATH, [
       '--headless=new',
       `--remote-debugging-port=${this.port}`,
@@ -160,9 +161,12 @@ export class EdgeCDPClient {
     try { if (this.ws) this.ws.close(); } catch {}
     try {
       if (this.edgeProcess && this.edgeProcess.pid) {
-        try { execSync(`taskkill /pid ${this.edgeProcess.pid} /T /F`, { stdio: 'ignore', windowsHide: true }); } catch {}
+        try { execFileSync('taskkill', ['/pid', String(this.edgeProcess.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch {}
       }
     } catch {}
+    if (this.tmpProfile) {
+      try { fs.rmSync(this.tmpProfile, { recursive: true, force: true }); } catch {}
+    }
   }
 }
 

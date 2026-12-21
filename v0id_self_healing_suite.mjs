@@ -217,9 +217,9 @@ async function runSuite() {
     logFail('GET /api/chat', e.message);
   }
 
-  // 3.7 DELETE /api/projects?id=<slug> (Limpeza segura)
+  // 3.7 DELETE /api/projects?id=<slug>&deleteFiles=true (Limpeza completa do banco e do disco)
   try {
-    const resDel = await fetch(`${BASE_URL}/api/projects?id=${auditSlug}`, { method: 'DELETE' });
+    const resDel = await fetch(`${BASE_URL}/api/projects?id=${auditSlug}&deleteFiles=true`, { method: 'DELETE' });
     const dataDel = await resDel.json();
     if (dataDel.success) {
       logPass('DELETE /api/projects', `Projeto temporário ${auditSlug} removido do banco e do disco`);

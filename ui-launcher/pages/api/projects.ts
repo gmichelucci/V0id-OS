@@ -1,66 +1,69 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import fs from 'node:fs';
 import path from 'node:path';
-import { exec, execFile, execSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
-// @ts-ignore
-import { DatabaseSync } from 'node:sqlite';
+import os from 'node:os';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import {
+  V0ID_ROOT,
+  VAULT_ROOT,
+  getNexus,
+  getToolsModule,
+  getRouterModule,
+  resolveProjectDir
+} from '../../lib/v0idServer';
 
-const DB_PATH = path.resolve(process.cwd(), '../03_chat_projects_nexus/nexus-db/nexus.db');
-// Repositório central de projetos na raiz do V0id OS: c:\V0id\projetos\
-const VAULT_ROOT = path.resolve(process.cwd(), '../projetos');
-
-function getDb() {
-  return new DatabaseSync(DB_PATH);
-}
+const execFileAsync = promisify(execFile);
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
     fs.mkdirSync(VAULT_ROOT, { recursive: true });
-    const db = getDb();
+    const nexus = await getNexus();
+    const { listSnapshots, rollbackSnapshot, ensureGitInPath, analyzeCommand, redactSecrets } = await getToolsModule();
 
-    // 1. ACTION: ABRIR PASTA NO WINDOWS EXPLORER
+    // 1. ACTION: ABRIR PASTA NO WINDOWS EXPLORER (sem shell injection)
     if (req.method === 'POST' && req.query.action === 'open_folder') {
-      const { id } = req.body;
-      if (!id || id === 'global') {
+      const { id } = req.body || {};
+      const cleanId = String(id || '').toLowerCase().trim();
+      if (!cleanId || cleanId === 'global') {
         return res.status(200).json({ success: false, message: 'Modo Geral não possui repositório vinculado.' });
       }
-      let folderPath = '';
-      if (id === 'v0id') {
-        folderPath = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
-      } else {
-        const row = db.prepare('SELECT type, sync_target FROM projects WHERE id = ?').get(id) as any;
-        if (row && row.type === 'local' && row.sync_target?.startsWith('local:')) {
-          folderPath = row.sync_target.substring(6);
-        } else {
-          folderPath = path.join(VAULT_ROOT, id);
-        }
-      }
+      const folderPath = await resolveProjectDir(cleanId);
       if (folderPath && fs.existsSync(folderPath)) {
-        exec(`explorer.exe "${folderPath}"`, () => {});
+        execFile('explorer.exe', [folderPath], { windowsHide: true }, () => {});
         return res.status(200).json({ success: true, message: `Pasta aberta no Windows: ${folderPath}` });
       }
-      return res.status(404).json({ error: `Pasta não encontrada: ${folderPath}` });
+      return res.status(404).json({ error: `Pasta não encontrada para projeto: ${cleanId}` });
     }
+
+const SENSITIVE_DIR_RE = /^[a-z]:\\(?:windows|program files(?: \(x86\))?|programdata)(?:\\|$)|[\\/]\.(?:ssh|aws|azure|kube|gnupg|docker|flow_browser)(?:[\\/]|$)|[\\/]user data[\\/]/i;
 
     // 1.1 ACTION: VINCULAR REPOSITÓRIO LOCAL EXISTENTE
     if (req.method === 'POST' && req.query.action === 'link_repo') {
-      const { id, name, localPath, description } = req.body;
+      const { id, name, localPath, description } = req.body || {};
       if (!localPath || typeof localPath !== 'string') {
         return res.status(400).json({ error: 'Caminho local da pasta é obrigatório' });
       }
       const fullLocalPath = path.resolve(localPath.trim());
+      if (SENSITIVE_DIR_RE.test(fullLocalPath)) {
+        nexus.logSecurityEvent({ projectId: 'v0id', severity: 'critical', category: 'SENSITIVE_DIR_LINK_BLOCK', detail: `Tentativa de vincular pasta sensível: ${fullLocalPath}`, actionTaken: 'blocked' });
+        return res.status(403).json({ error: 'Vinculação bloqueada em pasta protegida do sistema ou credenciais.' });
+      }
       if (!fs.existsSync(fullLocalPath)) {
         return res.status(400).json({ error: 'A pasta informada não foi encontrada no Windows: ' + fullLocalPath });
       }
 
-      const slug = id || (name || path.basename(fullLocalPath)).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      const slug = id || (name || path.basename(fullLocalPath)).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `repo_${Date.now()}`;
       const projName = name || path.basename(fullLocalPath);
 
-      db.prepare(`
-        INSERT OR REPLACE INTO projects (id, name, description, type, sync_target, active)
-        VALUES (?, ?, ?, 'local', ?, 1)
-      `).run(slug, projName, description || ('Repositório local em ' + fullLocalPath), 'local:' + fullLocalPath);
+      nexus.upsertProject({
+        id: slug,
+        name: projName,
+        description: description || ('Repositório local em ' + fullLocalPath),
+        type: 'local',
+        sync_target: 'local:' + fullLocalPath,
+        active: 1
+      });
 
       return res.status(200).json({
         success: true,
@@ -72,11 +75,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           folderPath: fullLocalPath,
           folderExists: true
         },
-        message: 'Repositório "' + projName + '" vinculado com sucesso em ' + fullLocalPath + '!'
+        message: `Repositório "${projName}" vinculado com sucesso em ${fullLocalPath}!`
       });
     }
 
-    // 1.2 ACTION: ABRIR DIÁLOGO MODERNO DO WINDOWS EXPLORER (IFileDialog) PARA ESCOLHER PASTA
+    // 1.2 ACTION: ABRIR DIÁLOGO MODERNO DO WINDOWS EXPLORER (IFileDialog)
     if (req.method === 'POST' && req.query.action === 'browse_folder') {
       try {
         const psScript = `$cs = @'
@@ -141,7 +144,10 @@ if ($chosen) { Write-Output $chosen }`;
 
     // 1.2.1 ACTION: EXPLORAR PASTAS E ARQUIVOS DE UM CAMINHO ESPECÍFICO DO PC
     if (req.method === 'GET' && req.query.action === 'explore_dir') {
-      const targetPath = (req.query.path as string) || 'C:\\Projetos';
+      const targetPath = path.resolve((req.query.path as string) || 'C:\\Projetos');
+      if (SENSITIVE_DIR_RE.test(targetPath)) {
+        return res.status(403).json({ error: 'Exploração bloqueada em diretório protegido ou de credenciais do sistema.' });
+      }
       if (!fs.existsSync(targetPath)) {
         return res.status(404).json({ error: 'Diretório não encontrado: ' + targetPath });
       }
@@ -185,9 +191,8 @@ if ($chosen) { Write-Output $chosen }`;
       }
     }
 
-    // 1.3 ACTION: LISTAR PASTAS RÁPIDAS SUGERIDAS E DRIVES DO COMPUTADOR DO USUÁRIO
+    // 1.3 ACTION: LISTAR PASTAS RÁPIDAS SUGERIDAS E DRIVES DO COMPUTADOR
     if (req.method === 'GET' && req.query.action === 'quick_paths') {
-      const os = await import('node:os');
       const home = os.homedir();
       const drives: string[] = [];
       for (let code = 67; code <= 90; code++) {
@@ -201,7 +206,7 @@ if ($chosen) { Write-Output $chosen }`;
         path.join(home, 'Documents'),
         path.join(home, 'Downloads'),
         path.join(home, 'OneDrive'),
-        'C:\\V0id',
+        V0ID_ROOT,
         ...drives
       ];
       const seen = new Set<string>();
@@ -230,30 +235,15 @@ if ($chosen) { Write-Output $chosen }`;
       return res.status(200).json({ success: true, paths: valid });
     }
 
-    // 1.4 ACTION: AUTOCOMPLETAR ARQUIVOS DO PROJETO PARA MENÇÃO COM @ (PADRÃO ANTIGRAVITY)
+    // 1.4 ACTION: AUTOCOMPLETAR ARQUIVOS DO PROJETO PARA MENÇÃO COM @
     if (req.method === 'GET' && req.query.action === 'suggest_files') {
-      const { id, query } = req.query;
-      if (!id || id === 'global') {
-        return res.status(200).json({ success: true, suggestions: [] });
-      }
-
-      let projectFolder = '';
-      if (id === 'v0id') {
-        projectFolder = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
-      } else {
-        const row = db.prepare('SELECT type, sync_target FROM projects WHERE id = ?').get(id as string) as any;
-        if (row && row.type === 'local' && row.sync_target?.startsWith('local:')) {
-          projectFolder = row.sync_target.substring(6);
-        } else {
-          projectFolder = path.join(VAULT_ROOT, id as string);
-        }
-      }
-
+      const id = String(req.query.id || 'global');
+      const projectFolder = await resolveProjectDir(id);
       if (!projectFolder || !fs.existsSync(projectFolder) || projectFolder === 'C:\\') {
         return res.status(200).json({ success: true, suggestions: [] });
       }
 
-      const q = typeof query === 'string' ? query.toLowerCase().trim() : '';
+      const q = typeof req.query.query === 'string' ? req.query.query.toLowerCase().trim() : '';
       const results: Array<{ name: string; relativePath: string; isDir: boolean }> = [];
 
       try {
@@ -280,11 +270,8 @@ if ($chosen) { Write-Output $chosen }`;
 
     // 1.5 ACTION: REVERTER ALTERAÇÃO DE DIFF
     if (req.method === 'POST' && req.query.action === 'rollback') {
-      const { snapshotId } = req.body;
+      const { snapshotId } = req.body || {};
       try {
-        const dynamicImport = new Function('specifier', 'return import(specifier)');
-        const toolsPath = pathToFileURL(path.resolve(process.cwd(), '../01_core_security/v0id-cli/tools.js')).href + `?t=${Date.now()}`;
-        const { rollbackSnapshot } = await dynamicImport(toolsPath);
         const result = rollbackSnapshot(snapshotId);
         return res.status(200).json({ success: true, message: result });
       } catch (err: any) {
@@ -292,74 +279,105 @@ if ($chosen) { Write-Output $chosen }`;
       }
     }
 
-    // 1.6 ACTION: LISTAR DIFFS E SNAPSHOTS RECENTES (INSPEÇÃO VISUAL)
+    // 1.6 ACTION: LISTAR DIFFS E SNAPSHOTS RECENTES ESCOPADOS POR PROJETO
     if (req.method === 'GET' && req.query.action === 'diffs') {
-      const { id } = req.query;
-      let projectFolder = VAULT_ROOT;
-      if (id && id !== 'global') {
-        const row = db.prepare('SELECT type, sync_target FROM projects WHERE id = ?').get(id as string) as any;
-        if (row && row.type === 'local' && row.sync_target?.startsWith('local:')) {
-          projectFolder = row.sync_target.substring(6);
-        } else {
-          projectFolder = path.join(VAULT_ROOT, id as string);
-        }
-      } else if (id === 'global') {
-        projectFolder = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
+      const id = String(req.query.id || 'global');
+      const projectFolder = await resolveProjectDir(id);
+
+      if (!projectFolder) {
+        return res.status(200).json({ success: true, snapshots: [], gitDiff: '', projectFolder: null });
       }
 
-      let snapshots: any[] = [];
-      let ensureGitFn: (() => any) | undefined;
-      try {
-        const dynamicImport = new Function('specifier', 'return import(specifier)');
-        const toolsPath = pathToFileURL(path.resolve(process.cwd(), '../01_core_security/v0id-cli/tools.js')).href + `?t=${Date.now()}`;
-        const { listSnapshots, ensureGitInPath } = await dynamicImport(toolsPath);
-        ensureGitFn = ensureGitInPath;
-        snapshots = listSnapshots(20);
-      } catch {}
-
+      const snapshots = listSnapshots(25, projectFolder);
       let gitDiff = '';
       try {
-        ensureGitFn?.();
+        ensureGitInPath();
         if (fs.existsSync(projectFolder)) {
-          gitDiff = execSync('git diff -U3', { cwd: projectFolder, encoding: 'utf8', timeout: 8000 });
+          gitDiff = execFileSync('git', ['diff', '-U3'], { cwd: projectFolder, encoding: 'utf8', timeout: 8000, windowsHide: true });
         }
       } catch {}
 
       return res.status(200).json({ success: true, snapshots, gitDiff, projectFolder });
     }
 
-    // 1.7 ACTION: EXECUTAR COMANDO NO TERMINAL INTEGRADO DO PROJETO
+    // 1.7 ACTION: TERMINAL INTEGRADO ASSÍNCRONO (FIREWALL + APPROVAL GATE + BASE64 DECODER + DLP REDACTION)
     if (req.method === 'POST' && req.query.action === 'run_terminal_cmd') {
-      const { cmd, id } = req.body;
+      const { cmd, id, confirmed } = req.body || {};
       if (!cmd || typeof cmd !== 'string') return res.status(400).json({ error: 'Comando ausente' });
-      
-      let targetDir = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
-      if (id && id !== 'global' && id !== 'v0id') {
-        const row = db.prepare('SELECT type, sync_target FROM projects WHERE id = ?').get(id as string) as any;
-        if (row && row.type === 'local' && row.sync_target?.startsWith('local:')) {
-          targetDir = row.sync_target.substring(6);
-        } else {
-          targetDir = path.join(VAULT_ROOT, id as string);
-        }
+
+      const verdict = analyzeCommand(cmd, { selfPid: process.pid, parentPid: process.ppid });
+      if (verdict.verdict === 'block') {
+        nexus.logSecurityEvent({
+          projectId: String(id || 'global'),
+          severity: 'critical',
+          category: verdict.ruleId || 'COMMAND_FIREWALL',
+          detail: `Terminal bloqueou [${verdict.ruleId}]: ${verdict.reason} (${cmd})`,
+          actionTaken: 'blocked'
+        });
+        return res.status(403).json({
+          success: false,
+          output: `⛔ Bloqueado pelo Security Firewall [${verdict.ruleId}]: ${verdict.reason}`,
+          exitCode: 126
+        });
+      }
+      if (verdict.verdict === 'approve' && confirmed !== true) {
+        return res.status(200).json({
+          success: false,
+          approvalRequired: true,
+          ruleId: verdict.ruleId,
+          reason: verdict.reason,
+          cmd,
+          output: `⚠️ Aprovação necessária [${verdict.ruleId}]: ${verdict.reason}. Confirme para executar.`,
+          exitCode: 126
+        });
+      }
+      if (verdict.verdict === 'approve' && confirmed === true) {
+        nexus.logSecurityEvent({
+          projectId: String(id || 'global'),
+          severity: 'info',
+          category: 'TERMINAL_APPROVAL_GATE',
+          detail: `Comando arriscado autorizado no terminal [${verdict.ruleId}]: ${cmd}`,
+          actionTaken: 'approved'
+        });
       }
 
+      const resolved = await resolveProjectDir(String(id || 'global'));
+      const targetDir = resolved || V0ID_ROOT;
+      ensureGitInPath();
+
       try {
-        const output = execSync(cmd, { cwd: targetDir, encoding: 'utf8', timeout: 20000, shell: 'powershell.exe' });
-        return res.status(200).json({ success: true, output: output || 'Executado com sucesso (sem saída).', cwd: targetDir, exitCode: 0 });
+        const { stdout, stderr } = await execFileAsync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', cmd],
+          { cwd: targetDir, encoding: 'utf8', timeout: 25000, maxBuffer: 2 * 1024 * 1024, windowsHide: true }
+        );
+        const combined = redactSecrets([stdout, stderr].filter(Boolean).join('\n').trim());
+        return res.status(200).json({
+          success: true,
+          output: combined || 'Executado com sucesso (sem saída).',
+          cwd: targetDir,
+          exitCode: 0
+        });
       } catch (err: any) {
-        return res.status(200).json({ success: false, output: err.stdout || err.stderr || err.message, cwd: targetDir, exitCode: err.status || 1 });
+        const combined = redactSecrets([err.stdout, err.stderr, err.message].filter(Boolean).join('\n').trim());
+        return res.status(200).json({
+          success: false,
+          output: combined || 'Erro na execução do comando.',
+          cwd: targetDir,
+          exitCode: typeof err.code === 'number' ? err.code : 1
+        });
       }
     }
 
-    // 1.8 ACTION: AUTOCOMPLETAR SÍMBOLOS DO GRAFO E AST COM # (PADRÃO ANTIGRAVITY)
+    // 1.8 ACTION: AUTOCOMPLETAR SÍMBOLOS AST COM # (ESCOPADO NO PROJETO ATIVO)
     if (req.method === 'GET' && req.query.action === 'suggest_symbols') {
-      const { query } = req.query;
-      const q = typeof query === 'string' ? query.toLowerCase().trim() : '';
-      const v0idRoot = process.cwd().toLowerCase().endsWith('ui-launcher') ? path.resolve(process.cwd(), '..') : process.cwd();
-      const graphFile = path.resolve(v0idRoot, 'graphify-out', 'graph.json');
+      const q = typeof req.query.query === 'string' ? req.query.query.toLowerCase().trim() : '';
+      const id = String(req.query.id || 'v0id');
+      const projDir = await resolveProjectDir(id);
+      const graphFile = projDir ? path.resolve(projDir, 'graphify-out', 'graph.json') : null;
       const symbols: Array<{ label: string; file: string; line?: string; kind?: string; community?: string }> = [];
 
-      if (fs.existsSync(graphFile)) {
+      if (graphFile && fs.existsSync(graphFile)) {
         try {
           const graphData = JSON.parse(fs.readFileSync(graphFile, 'utf8'));
           if (Array.isArray(graphData.nodes)) {
@@ -384,78 +402,77 @@ if ($chosen) { Write-Output $chosen }`;
       return res.status(200).json({ success: true, symbols });
     }
 
-    // 1.9 ACTION: MÉTRICAS E HEALTH SCORECARD DO OMNIROUTE
+    // 1.9 ACTION: MÉTRICAS REAIS E HEALTH SCORECARD DO OMNIROUTE
     if (req.method === 'GET' && req.query.action === 'omniroute_metrics') {
-      try {
-        const dynamicImport = new Function('specifier', 'return import(specifier)');
-        const nexusPath = pathToFileURL(path.resolve(process.cwd(), '../03_chat_projects_nexus/nexus-db/nexus.js')).href + `?t=${Date.now()}`;
-        const { nexus } = await dynamicImport(nexusPath);
-        const metrics = nexus.getProviderMetrics();
-        const hibernations = nexus.getAllHibernations();
-        return res.status(200).json({ success: true, metrics, hibernations });
-      } catch (err: any) {
-        return res.status(500).json({ success: false, error: err.message });
-      }
+      const { OmniRouter } = await getRouterModule();
+      const router = new OmniRouter();
+      const configuredProviders = router.getAvailableProviders({});
+      const metrics = nexus.getProviderMetrics();
+      const hibernations = nexus.getAllHibernations();
+      const goldMessages = nexus.getGoldMessages(20);
+      return res.status(200).json({
+        success: true,
+        metrics,
+        hibernations,
+        configuredProviders: configuredProviders.map((p: any) => ({ id: p.id, name: p.name, tier: p.tier, model: p.model })),
+        goldMessages
+      });
     }
 
     // 1.10 ACTION: DETECTAR MODELOS DE IA LOCAL (OLLAMA / LM STUDIO / LLAMA.CPP)
     if (req.method === 'GET' && req.query.action === 'local_models') {
-      try {
-        const dynamicImport = new Function('specifier', 'return import(specifier)');
-        const providersPath = pathToFileURL(path.resolve(process.cwd(), '../01_core_security/omni-router/providers.js')).href + `?t=${Date.now()}`;
-        const { discoverLocalModels } = await dynamicImport(providersPath);
-        const customUrl = typeof req.query.url === 'string' && req.query.url.trim() ? req.query.url.trim() : undefined;
-        const { engines, models } = await discoverLocalModels(customUrl);
-        return res.status(200).json({ success: true, engines, models });
-      } catch (err: any) {
-        return res.status(500).json({ success: false, error: err.message });
-      }
+      const { discoverLocalModels } = await getRouterModule();
+      const customUrl = typeof req.query.url === 'string' && req.query.url.trim() ? req.query.url.trim() : undefined;
+      const { engines, models } = await discoverLocalModels(customUrl);
+      return res.status(200).json({ success: true, engines, models });
     }
 
-    // 2. ACTION: RODAR / ABRIR APP NO NAVEGADOR
+    // 2. ACTION: RODAR / ABRIR APP NO NAVEGADOR (via env var, sem cmd.exe metacharacter injection)
     if (req.method === 'POST' && req.query.action === 'run_app') {
-      const { id } = req.body;
-      let projDir = VAULT_ROOT;
-      if (id && id !== 'global') {
-        const row = db.prepare('SELECT type, sync_target FROM projects WHERE id = ?').get(id) as any;
-        if (row && row.type === 'local' && row.sync_target?.startsWith('local:')) {
-          projDir = row.sync_target.substring(6);
-        } else {
-          projDir = path.join(VAULT_ROOT, id);
-        }
-      }
+      const { id } = req.body || {};
+      const projDir = await resolveProjectDir(String(id || 'v0id'));
+      if (!projDir) return res.status(400).json({ error: 'Projeto sem pasta vinculada.' });
       const htmlFile = path.join(projDir, 'output', 'index.html');
       if (fs.existsSync(htmlFile)) {
-        exec(`start "" "${htmlFile}"`, () => {});
+        execFile(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:V0ID_OPEN_TARGET'],
+          { windowsHide: true, env: { ...process.env, V0ID_OPEN_TARGET: htmlFile } },
+          () => {}
+        );
         return res.status(200).json({ success: true, message: `App aberto no navegador: ${htmlFile}` });
-      } else {
-        // Fallback abre a pasta se ainda não houver index.html
-        exec(`explorer.exe "${projDir}"`, () => {});
-        return res.status(200).json({ success: true, message: `Arquivo output/index.html não encontrado. Pasta aberta: ${projDir}` });
       }
+      execFile('explorer.exe', [projDir], { windowsHide: true }, () => {});
+      return res.status(200).json({ success: true, message: `Arquivo output/index.html não encontrado. Pasta aberta: ${projDir}` });
     }
 
     // 3. GET: LISTAR PROJETOS REAIS DO BANCO E DISCO
     if (req.method === 'GET') {
-      const rows = db.prepare('SELECT id, name, description, type, sync_target, active FROM projects ORDER BY created_at ASC').all() as any[];
+      const rows = nexus.getProjects() as any[];
 
-      const hasGlobal = rows.some(r => r.id === 'global');
-      const hasV0id = rows.some(r => r.id === 'v0id');
-
-      if (!hasGlobal) {
-        db.prepare("INSERT OR IGNORE INTO projects (id, name, description, type, sync_target, active) VALUES ('global', 'Geral', 'Nenhum repositório vinculado — Modo Livre e Conversação Geral', 'unbound', '', 1)").run();
-        rows.unshift({ id: 'global', name: 'Geral', description: 'Nenhum repositório vinculado — Modo Livre e Conversação Geral', type: 'unbound', sync_target: '', active: 1 });
+      if (!rows.some(r => r.id === 'global')) {
+        nexus.upsertProject({
+          id: 'global',
+          name: 'Geral',
+          description: 'Nenhum repositório vinculado — Modo Livre e Conversação Geral',
+          type: 'unbound',
+          sync_target: '',
+          active: 1
+        });
+      }
+      if (!rows.some(r => r.id === 'v0id')) {
+        nexus.upsertProject({
+          id: 'v0id',
+          name: 'V0id OS',
+          description: 'Repositório Central do V0id OS',
+          type: 'local',
+          sync_target: `local:${V0ID_ROOT}`,
+          active: 1
+        });
       }
 
-      const cwd = process.cwd();
-      const rootPath = cwd.toLowerCase().endsWith('ui-launcher') ? path.resolve(cwd, '..') : cwd;
-
-      if (!hasV0id) {
-        db.prepare("INSERT OR IGNORE INTO projects (id, name, description, type, sync_target, active) VALUES ('v0id', 'V0id OS', 'Repositório Central do V0id OS', 'local', ?, 1)").run(`local:${rootPath}`);
-        rows.push({ id: 'v0id', name: 'V0id OS', description: 'Repositório Central do V0id OS', type: 'local', sync_target: `local:${rootPath}`, active: 1 });
-      }
-
-      const enriched = rows.map(r => {
+      const freshRows = nexus.getProjects() as any[];
+      const enriched = freshRows.map(r => {
         if (r.id === 'global') {
           return {
             ...r,
@@ -464,7 +481,8 @@ if ($chosen) { Write-Output $chosen }`;
             type: 'unbound',
             folderExists: false,
             folderPath: '',
-            isUnbound: true
+            isUnbound: true,
+            isProtected: true
           };
         }
         if (r.id === 'v0id') {
@@ -472,17 +490,18 @@ if ($chosen) { Write-Output $chosen }`;
             ...r,
             name: 'V0id OS',
             folderExists: true,
-            folderPath: rootPath
+            folderPath: V0ID_ROOT,
+            isProtected: true
           };
         }
         const folder = (r.type === 'local' && r.sync_target?.startsWith('local:'))
           ? r.sync_target.substring(6)
           : path.join(VAULT_ROOT, r.id);
-        const folderExists = fs.existsSync(folder);
         return {
           ...r,
-          folderExists,
-          folderPath: folder
+          folderExists: fs.existsSync(folder),
+          folderPath: folder,
+          isInternal: folder.toLowerCase().startsWith(VAULT_ROOT.toLowerCase())
         };
       });
       return res.status(200).json({ success: true, projects: enriched });
@@ -490,43 +509,38 @@ if ($chosen) { Write-Output $chosen }`;
 
     // 4. POST: CRIAR NOVO PROJETO REAL (NO BANCO E NO DISCO)
     if (req.method === 'POST') {
-      const { id, name, description, type, syncTarget, localPath } = req.body;
+      const { id, name, description, type, syncTarget, localPath } = req.body || {};
       if (!name) return res.status(400).json({ error: 'Nome do projeto é obrigatório' });
 
-      const slug = id || name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-      const syncType = type || 'git';
-      
+      const slug = id || String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `proj_${Date.now()}`;
+      const syncType = type || 'local';
       let sync = syncTarget;
-      if (!sync) {
-        if (syncType === 'git') sync = `https://github.com/v0id-os/${slug}`;
-        else if (syncType === 'drive') sync = `Google Drive: V0id_Vault/${slug}`;
-        else if (syncType === 'both') sync = `GitHub + Google Drive (${slug})`;
-        else if (syncType === 'local' && localPath) sync = `local:${localPath}`;
-        else sync = 'Apenas Local';
-      }
-
-      // Se for diretório local customizado e ele existir/precisar ser criado:
       let projDir = path.join(VAULT_ROOT, slug);
+
       if (syncType === 'local' && localPath) {
-        projDir = localPath;
-        if (!fs.existsSync(projDir)) {
-          fs.mkdirSync(projDir, { recursive: true });
-        }
+        projDir = path.resolve(String(localPath));
+        fs.mkdirSync(projDir, { recursive: true });
+        sync = `local:${projDir}`;
       } else {
-        // Cria a estrutura física de pastas dentro de c:\V0id\projetos\<slug>\
         for (const sub of ['src', 'assets', 'vault', 'output']) {
           fs.mkdirSync(path.join(projDir, sub), { recursive: true });
         }
-        // Cria arquivo inicial de documentação no projeto
         const docPath = path.join(projDir, 'vault', 'README.md');
         if (!fs.existsSync(docPath)) {
-          fs.writeFileSync(docPath, `# ${name}\n\n${description || 'Projeto criado no V0id OS.'}\n\nSincronização: ${sync} (${syncType})\nDiretório: ${projDir}\n`, 'utf8');
+          fs.writeFileSync(docPath, `# ${name}\n\n${description || 'Projeto criado no V0id OS.'}\n\nDiretório: ${projDir}\n`, 'utf8');
         }
+        if (syncType === 'git' || syncType === 'both') {
+          try {
+            ensureGitInPath();
+            if (!fs.existsSync(path.join(projDir, '.git'))) {
+              execFileSync('git', ['init'], { cwd: projDir, windowsHide: true });
+            }
+          } catch {}
+        }
+        sync = sync || (syncType === 'git' ? `git:${projDir}` : syncType === 'drive' ? `backup:${slug}` : `local:${projDir}`);
       }
 
-      // Salva no SQLite
-      const stmt = db.prepare('INSERT OR REPLACE INTO projects (id, name, description, type, sync_target, active) VALUES (?, ?, ?, ?, ?, 1)');
-      stmt.run(slug, name, description || '', syncType, sync);
+      nexus.upsertProject({ id: slug, name, description: description || '', type: syncType, sync_target: sync, active: 1 });
 
       return res.status(201).json({
         success: true,
@@ -534,29 +548,39 @@ if ($chosen) { Write-Output $chosen }`;
       });
     }
 
-    // 5. DELETE: EXCLUIR PROJETO DO BANCO E DO DISCO
+    // 5. DELETE: DESVINCULAR (PADRÃO SEGURO) OU EXCLUIR DO DISCO APENAS SE deleteFiles=true
     if (req.method === 'DELETE') {
-      const { id } = req.query;
-      if (!id || id === 'global') {
-        return res.status(400).json({ error: 'Não é permitido excluir o contexto raiz Global' });
+      const id = String(req.query.id || '').toLowerCase().trim();
+      const deleteFiles = req.query.deleteFiles === 'true';
+
+      if (!id || id === 'global' || id === 'v0id') {
+        return res.status(400).json({ error: 'Os contextos protegidos "Geral" e "V0id OS" não podem ser excluídos.' });
       }
 
-      let projDir = path.join(VAULT_ROOT, id as string);
-      const row = db.prepare('SELECT type, sync_target FROM projects WHERE id = ?').get(id as string) as any;
+      const row = nexus.getProject(id) as any;
+      let projDir = path.join(VAULT_ROOT, id);
       if (row && row.type === 'local' && row.sync_target?.startsWith('local:')) {
         projDir = row.sync_target.substring(6);
       }
 
-      // Remove do banco
-      db.prepare('DELETE FROM projects WHERE id = ?').run(id as string);
-      db.prepare('DELETE FROM history_cross_tags WHERE project_id = ?').run(id as string);
+      nexus.deleteProject(id);
+      try { nexus.db.prepare('DELETE FROM history_cross_tags WHERE project_id = ?').run(id); } catch {}
 
-      // Remove pasta física com segurança apenas se estiver em VAULT_ROOT (para não apagar repositórios de fora acidentalmente)
-      if (projDir.startsWith(VAULT_ROOT) && fs.existsSync(projDir)) {
+      let deletedFromDisk = false;
+      const resolvedVault = path.resolve(VAULT_ROOT).toLowerCase();
+      const resolvedProj = path.resolve(projDir).toLowerCase();
+      if (deleteFiles && resolvedProj.startsWith(resolvedVault + path.sep) && fs.existsSync(projDir)) {
         fs.rmSync(projDir, { recursive: true, force: true });
+        deletedFromDisk = true;
       }
 
-      return res.status(200).json({ success: true, message: `Projeto [${id}] removido do banco.` });
+      return res.status(200).json({
+        success: true,
+        deletedFromDisk,
+        message: deletedFromDisk
+          ? `Projeto [${id}] removido do banco e da pasta interna.`
+          : `Projeto [${id}] desvinculado do V0id (arquivos no disco preservados).`
+      });
     }
 
     return res.status(405).json({ error: 'Método não permitido' });

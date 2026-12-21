@@ -1,13 +1,14 @@
 // =========================================================================
-// V0id OS — Active Self-Healing Code Mutator (Motor de Auto-Cura de Código)
-// Recebe diagnósticos visuais e de interação E2E, sintetiza melhorias reais
-// no código via OmniRoute, valida rigorosamente e comita com segurança.
+// V0id OS — Active Self-Healing Proposal Generator (Motor de Propostas de Auto-Cura)
+// Recebe diagnósticos visuais e de interação E2E, sintetiza patches cirúrgicos via
+// OmniRoute, passa pelo Security Gate e enfileira em improvement_proposals p/ aprovação.
 // =========================================================================
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { nexus } from './03_chat_projects_nexus/nexus-db/nexus.js';
+import { evaluateProposalSecurity } from './01_core_security/security-guard/scanner.js';
 
 const V0ID_ROOT = process.cwd().toLowerCase().endsWith('ui-launcher')
   ? path.resolve(process.cwd(), '..')
@@ -30,33 +31,6 @@ export const STUDIO_COMPONENT_MAP = {
   'marketing': 'ui-launcher/components/studios/MarketingAgencyView.tsx',
   'finances': 'ui-launcher/components/studios/ExecutiveStudioView.tsx'
 };
-
-function runValidation() {
-  // 1. TypeScript Check
-  const tsRes = spawnSync('npx', ['tsc', '--noEmit'], {
-    cwd: path.join(V0ID_ROOT, 'ui-launcher'),
-    shell: true,
-    windowsHide: true,
-    stdio: 'pipe',
-    timeout: 45000
-  });
-  if (tsRes.status !== 0) {
-    return { ok: false, stage: 'typescript', error: (tsRes.stderr || tsRes.stdout || '').slice(-300) };
-  }
-
-  // 2. 24-point test suite check
-  const suiteRes = spawnSync('node', [path.join(V0ID_ROOT, 'v0id_self_healing_suite.mjs')], {
-    cwd: V0ID_ROOT,
-    windowsHide: true,
-    stdio: 'pipe',
-    timeout: 60000
-  });
-  if (suiteRes.status !== 0) {
-    return { ok: false, stage: 'test_suite', error: (suiteRes.stderr || suiteRes.stdout || '').slice(-300) };
-  }
-
-  return { ok: true };
-}
 
 export async function runSelfHealing(defects = [], onProgress) {
   const log = (msg) => {
@@ -123,35 +97,56 @@ Responda EXCLUSIVAMENTE em formato JSON puro, sem markdown ao redor, seguindo o 
       }
 
       const patch = JSON.parse(match[0]);
-      if (!patch.target || !patch.replacement || !originalContent.includes(patch.target)) {
-        log(`  ⚠️ O trecho alvo (target) não foi encontrado no arquivo de forma idêntica.`);
+      const occurrences = patch.target ? originalContent.split(patch.target).length - 1 : 0;
+      if (!patch.target || !patch.replacement || occurrences !== 1) {
+        log(`  ⚠️ O trecho alvo (target) não foi encontrado de forma única (ocorrências: ${occurrences}).`);
         continue;
       }
 
-      // Aplica a mutação
+      // NUNCA aplica mutacao diretamente no disco sem passar pelo Security Scan + Autorizacao humana
       const patchedContent = originalContent.replace(patch.target, patch.replacement);
-      fs.writeFileSync(absFile, patchedContent, 'utf8');
-      log(`  📝 Mutação aplicada temporariamente em ${relFile}. Validando TypeScript & Testes...`);
+      const secGate = evaluateProposalSecurity({
+        v0idRoot: V0ID_ROOT,
+        targetFile: relFile,
+        originalContent,
+        patchedContent,
+        searchBlock: patch.target,
+        replaceBlock: patch.replacement
+      });
 
-      // Validação estrita
-      const validation = runValidation();
-      if (validation.ok) {
-        log(`  ✅ [AUTO-CURA APROVADA] ${patch.explanation || 'Melhoria de layout validada com 100% de sucesso.'}`);
-        healedItems.push({
-          scene: sceneId,
-          file: relFile,
-          explanation: patch.explanation
-        });
+      const diffPreview = `--- a/${relFile}\n+++ b/${relFile}\n@@ auto-healer @@\n${patch.target.split(/\r?\n/).map(l => `- ${l}`).join('\n')}\n${patch.replacement.split(/\r?\n/).map(l => `+ ${l}`).join('\n')}`;
+      const saved = nexus.createProposal({
+        title: `Auto-Cura UI [${sceneId}]: ${(patch.explanation || 'Ajuste de layout').slice(0, 60)}`,
+        category: 'ux',
+        rationale: patch.explanation || defect.description || 'Correcao visual sugerida pelo auditor E2E.',
+        target_file: relFile,
+        search_block: patch.target,
+        replace_block: patch.replacement,
+        diff_preview: diffPreview,
+        source_context: `v0id_auto_healer (${sceneId})`,
+        security_status: secGate.status,
+        security_score: secGate.score,
+        security_report_json: secGate
+      });
+
+      if (secGate.passed) {
+        log(`  🛡️✅ [PROPOSTA ENFILEIRADA P/ AUTORIZACAO] ${saved.title} (Security Scan ${secGate.score}/100)`);
+        healedItems.push({ scene: sceneId, file: relFile, explanation: patch.explanation, proposalId: saved.id });
       } else {
-        log(`  ❌ Validação falhou (${validation.stage}). Revertendo alteração por segurança...`);
-        fs.writeFileSync(absFile, originalContent, 'utf8');
+        nexus.logSecurityEvent({
+          projectId: 'v0id',
+          severity: 'warn',
+          category: 'PROPOSAL_SECURITY_BLOCK',
+          detail: `Auto-Cura em ${relFile} bloqueada pelo Security Scan: ${secGate.blockers.join(' | ')}`,
+          actionTaken: 'blocked'
+        });
+        log(`  🚫 [BLOQUEADA PELO SECURITY SCAN] ${relFile}: ${secGate.blockers.join('; ')}`);
       }
     } catch (err) {
       log(`  ⚠️ Exceção durante auto-cura de ${sceneId}: ${err.message}`);
-      fs.writeFileSync(absFile, originalContent, 'utf8');
     }
   }
 
-  log(`\n🎉 Ciclo de Auto-Cura concluído: ${healedItems.length} melhoria(s) aplicada(s) com sucesso.\n`);
+  log(`\n🎉 Ciclo de Auto-Cura concluído: ${healedItems.length} proposta(s) enfileirada(s) para autorização humana.\n`);
   return { healedCount: healedItems.length, items: healedItems };
 }

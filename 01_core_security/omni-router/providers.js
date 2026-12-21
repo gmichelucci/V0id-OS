@@ -1,5 +1,5 @@
 // OmniRoute Real Providers Engine with Native Tool Calling & Parameter Normalization
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 
 export class RateLimitError extends Error {
   constructor(provider, message, retryAfterSec = 65) {
@@ -587,7 +587,7 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
 
 export function isAgyAvailable() {
   try {
-    execSync('agy --version', { stdio: 'ignore' });
+    execFileSync('agy', ['--version'], { stdio: 'ignore', timeout: 5000 });
     return true;
   } catch {
     return false;
@@ -596,20 +596,15 @@ export function isAgyAvailable() {
 
 export function callAgyCli(prompt) {
   try {
-    const sanitized = prompt.replace(/"/g, '\\"');
-    const out = execSync(`agy -p "${sanitized}"`, { encoding: 'utf8', timeout: 60000 });
+    const out = execFileSync('agy', ['-p', String(prompt || '')], { encoding: 'utf8', timeout: 60000 });
     return { text: out.trim(), toolCalls: [] };
   } catch (err) {
     throw new Error(`agy CLI execution failed: ${err.message}`);
   }
 }
 
-export async function callJules(prompt) {
-  await new Promise(r => setTimeout(r, 800));
-  return {
-    text: "Olá! Sou o Jules na Nuvem. Aciono comandos git (clone, commit, push, PR) remotamente via API sem interagir com seu disco rígido local. \n\nCompreendi sua requisição: `" + prompt.substring(0, 100) + (prompt.length > 100 ? "..." : "") + "`\n\nEstou processando isso no repositório remoto via GitHub API.",
-    toolCalls: []
-  };
+export async function callJules() {
+  throw new Error('Modo Nuvem (Jules) não está configurado com API externa real. Utilize o modo OmniRoute ou IA Local Offline.');
 }
 
 const LOCAL_VISION_RE = /llava|vision|[-_]vl\b|minicpm-v|gemma-?3|gemma-?4|pixtral|moondream|bakllava|qwen[\d.]*-vl/i;

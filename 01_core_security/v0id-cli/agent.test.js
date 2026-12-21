@@ -1,12 +1,21 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { tools, compressOutput, DANGEROUS_CMD, getRiskyCommandReason, pruneOldScreenshots } from './tools.js';
 import { V0idAgent } from './agent.js';
 import { V0idWSServer } from './ws_server.js';
-import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
+import { NexusDB } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
 
 console.log('[TEST] Starting V0id Agent & Tools verification...');
+
+// Isola banco SQLite em pasta temporária para nunca poluir nexus.db de produção
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'v0id-agent-test-'));
+const testNexus = new NexusDB(path.join(tmpRoot, 'agent_test.db'));
+const snapDir = path.resolve(process.cwd(), '03_chat_projects_nexus', 'nexus-db', 'snapshots');
+const snapsBefore = new Set(fs.existsSync(snapDir) ? fs.readdirSync(snapDir) : []);
+
+try {
 
 // 1. Test Tools
 // a) write_file & read_file with normalized parameters
@@ -38,6 +47,14 @@ assert(longRead.startsWith('L500\n') && longRead.includes('linhas 500 a 849'), '
 // b5) search_code com aspas na query não quebra (sem shell) — encontra a própria linha deste teste
 const quoted = tools.search_code({ query: 'const q = "nunca"; rm -rf' });
 assert(quoted.includes('agent.test.js'), 'search_code must handle quotes safely');
+
+// b5b) find_files sem shell: payload malicioso em pattern nunca executa comando
+const injectedMarker = path.join(tmpRoot, 'pwned.txt');
+const findOut = tools.find_files({ pattern: `*.json"; New-Item -Path "${injectedMarker}" -ItemType File #`, dirPath: '.' });
+assert(!fs.existsSync(injectedMarker), 'find_files MUST NOT execute shell commands');
+assert(typeof findOut === 'string', 'find_files must return string safely');
+const foundSpec = tools.find_files({ pattern: 'V0ID_SPEC.md', dirPath: '.' });
+assert(foundSpec.includes('V0ID_SPEC.md'), 'find_files must locate real files');
 
 // b6) guarda de comandos destrutivos — só o regex, NUNCA executar esses comandos num teste
 for (const bad of ['format C:', 'Format-Volume -DriveLetter C', 'Remove-Item C:\\ -Recurse', 'rm -rf /', 'del /s /q C:\\*', 'git push -f', 'git push origin main --force', 'shutdown /s', 'diskpart']) {
@@ -73,10 +90,12 @@ assert(dirList.includes('V0ID_SPEC.md'), 'list_dir failed');
 const cmdOut = tools.run_command({ cmd: 'node -v' });
 assert(cmdOut.startsWith('v22'), 'run_command node -v failed');
 
-// e) compressOutput
+// e) compressOutput & rtkSlim=false honor check
 const bigText = Array.from({ length: 100 }, (_, i) => `Line ${i}`).join('\n');
 const compressed = compressOutput(bigText, 40);
 assert(compressed.includes('linhas comprimidas'), 'RTK compression failed');
+const fullDirOut = tools.list_dir({ dir: '.', rtkSlim: false });
+assert(!fullDirOut.includes('RTK SLIM'), 'list_dir with rtkSlim:false must not truncate');
 
 // Clean temp test file
 fs.unlinkSync(path.resolve(process.cwd(), testFile));
@@ -149,7 +168,7 @@ const ghostRouter = {
   }
 };
 
-const antiGhostAgent = new V0idAgent({ router: ghostRouter });
+const antiGhostAgent = new V0idAgent({ router: ghostRouter, nexus: testNexus });
 const ghostGoalId = await antiGhostAgent.planGoal('Teste Anti-Ghost-Write');
 await antiGhostAgent.runLoop();
 
@@ -160,7 +179,7 @@ const fileContents = fs.readFileSync(path.resolve(process.cwd(), targetRealFile)
 assert(fileContents.includes('V0id Real UI'), 'File contents on disk must match tool args');
 
 // Verify task status in SQLite is DONE and recorded toolsExecuted >= 1
-const ghostTasks = nexus.getTasksByGoal(ghostGoalId);
+const ghostTasks = testNexus.getTasksByGoal(ghostGoalId);
 assert(ghostTasks[0].status === 'DONE', 'Task should be DONE after real write');
 const checkpoint = JSON.parse(ghostTasks[0].checkpoint_data);
 assert(checkpoint.toolsExecuted >= 1, 'Checkpoint must record toolsExecuted >= 1');
@@ -178,15 +197,46 @@ const stubbornRouter = {
     };
   }
 };
-const stubbornAgent = new V0idAgent({ router: stubbornRouter });
+const stubbornAgent = new V0idAgent({ router: stubbornRouter, nexus: testNexus });
 const stubbornGoalId = 'goal_stubborn_' + Date.now();
-nexus.createGoal(stubbornGoalId, 'Stubborn Goal');
-nexus.enqueueTask(stubbornGoalId, 1, 'Tarefa que recusa ferramentas');
+testNexus.createGoal(stubbornGoalId, 'Stubborn Goal');
+testNexus.enqueueTask(stubbornGoalId, 1, 'Tarefa que recusa ferramentas');
 
 await stubbornAgent.runLoop();
-const stubbornTasks = nexus.getTasksByGoal(stubbornGoalId);
+const stubbornTasks = testNexus.getTasksByGoal(stubbornGoalId);
 assert(stubbornTasks[0].status === 'FAILED', 'Stubborn task with zero tools MUST be FAILED, never DONE');
 assert(stubbornTasks[0].last_error.includes('Ghost Write'), 'Last error must report Ghost Write');
 console.log('[TEST] Fake checkpoint prevention verified: tasks with zero tools are marked FAILED!');
 
+// 6. Test Autopilot blocks approve-verdict risky commands in unattended mode
+const riskyRouter = {
+  async route() {
+    return {
+      text: 'Executando limpeza',
+      toolCalls: [{ tool: 'run_command', args: { command: 'rm -rf dist' } }]
+    };
+  }
+};
+const riskyAgent = new V0idAgent({ router: riskyRouter, nexus: testNexus });
+const riskyGoalId = 'goal_risky_' + Date.now();
+testNexus.createGoal(riskyGoalId, 'Risky Autopilot Goal');
+testNexus.enqueueTask(riskyGoalId, 1, 'Apagar dist automaticamente');
+await riskyAgent.runLoop();
+const riskyTasks = testNexus.getTasksByGoal(riskyGoalId);
+assert(riskyTasks[0].status === 'FAILED', 'Unattended autopilot must block approve-verdict commands');
+assert(riskyTasks[0].last_error.includes('Autopilot recusou'), 'Error must explain autopilot firewall refusal');
+console.log('[TEST] Unattended autopilot risky-command block verified!');
+
 console.log('[TEST] All Agent, Tools, Anti-Ghost-Write, and Loop tests passed 100%!');
+} finally {
+  try { testNexus.db.close(); } catch {}
+  try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch {}
+  // Remove apenas snapshots gerados durante esta execução de teste
+  if (fs.existsSync(snapDir)) {
+    for (const f of fs.readdirSync(snapDir)) {
+      if (!snapsBefore.has(f)) {
+        try { fs.unlinkSync(path.join(snapDir, f)); } catch {}
+      }
+    }
+  }
+}
