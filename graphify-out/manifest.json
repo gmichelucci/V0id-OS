@@ -36,9 +36,9 @@
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/agent.js": {
-    "mtime": 1797871670.1169777,
-    "seen": 1797871962.3832788,
-    "ast_hash": "4ca4a73c0c53df2925a3253d521b8ce7",
+    "mtime": 1797888710.183794,
+    "seen": 1797889000.1430888,
+    "ast_hash": "2b85b516288703ca0af7ea729fe722ac",
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/agent.test.js": {
@@ -150,9 +150,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/chat.ts": {
-    "mtime": 1797871809.853206,
-    "seen": 1797871962.3832788,
-    "ast_hash": "00ddf3799e84f071c5764fcbeb809a7d",
+    "mtime": 1797888710.936594,
+    "seen": 1797889000.1440868,
+    "ast_hash": "8945f22eb52ab22439ca9a23f855b596",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/files.ts": {
@@ -168,15 +168,15 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/system.ts": {
-    "mtime": 1797871809.274263,
-    "seen": 1797871962.3832788,
-    "ast_hash": "a3c104c325cb05c5e18daadb0fc2a01a",
+    "mtime": 1797888778.5121248,
+    "seen": 1797889000.1440868,
+    "ast_hash": "b6f6b72a02b33f201340464cbceb72ee",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/AutoForgeView.tsx": {
-    "mtime": 1797802892.2821054,
-    "seen": 1797803260.6243987,
-    "ast_hash": "e70f97d99b32770228bd53093e9bbb7a",
+    "mtime": 1797888863.9842134,
+    "seen": 1797889000.1430888,
+    "ast_hash": "923ad1db504a8085fce25dce0194819c",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/AutomationsView.tsx": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/PluginsMcpAuditView.tsx": {
-    "mtime": 1797802891.8757057,
-    "seen": 1797803260.6243987,
-    "ast_hash": "9637f118ca8089efd578ed38cc76ec50",
+    "mtime": 1797888779.392232,
+    "seen": 1797889000.1430888,
+    "ast_hash": "5de5284588098749bff6573fda9f214c",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/ResearchStudioView.tsx": {
@@ -516,9 +516,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/autoforge.ts": {
-    "mtime": 1797869855.1034555,
-    "seen": 1797870378.9318628,
-    "ast_hash": "d817e954e02e5593de50ffd3203b5f45",
+    "mtime": 1797888863.2770953,
+    "seen": 1797889000.1440868,
+    "ast_hash": "bb2bea49819911d2a9c48b63e120dc71",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/omnimedia.ts": {
@@ -618,9 +618,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/lib/v0idServer.ts": {
-    "mtime": 1797884251.8502586,
-    "seen": 1797884649.2547736,
-    "ast_hash": "5c3179019c808ea3c53c25cb277cdd7a",
+    "mtime": 1797888709.5059168,
+    "seen": 1797889000.1440868,
+    "ast_hash": "5efb8c67d35c3fff5b3f99d04100835f",
     "semantic_hash": ""
   },
   "01_core_security/security-guard/guard.js": {
@@ -675,6 +675,24 @@
     "mtime": 1797884171.9235506,
     "seen": 1797884649.2497783,
     "ast_hash": "4db3923034b5b7578075a446d42a9569",
+    "semantic_hash": ""
+  },
+  "02_plugins_automations_rules/mcp-gateway/mcp_client.js": {
+    "mtime": 1797888662.944191,
+    "seen": 1797889000.1430888,
+    "ast_hash": "548038e6d0df0ce2fb3e8532d4170f42",
+    "semantic_hash": ""
+  },
+  "02_plugins_automations_rules/mcp-gateway/mcp_client.test.js": {
+    "mtime": 1797888897.9509032,
+    "seen": 1797889000.1430888,
+    "ast_hash": "d4297d0245e19e106f66480ab8408e24",
+    "semantic_hash": ""
+  },
+  "ui-launcher/pages/api/mcp.ts": {
+    "mtime": 1797888711.6522315,
+    "seen": 1797889000.1440868,
+    "ast_hash": "ab2ff4ae1951406fa366fe1ad8ed35a8",
     "semantic_hash": ""
   }
 }

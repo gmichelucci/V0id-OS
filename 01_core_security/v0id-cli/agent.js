@@ -77,7 +77,7 @@ export class V0idAgent {
         const obj = JSON.parse(match[1]);
         const toolName = obj.tool || obj.name || obj.function;
         const toolArgs = obj.args || obj.parameters || obj.arguments || obj;
-        if (toolName && tools[toolName]) {
+        if (toolName && availableTools[toolName]) {
           addCall(toolName, toolArgs);
         }
       } catch {}
@@ -92,7 +92,7 @@ export class V0idAgent {
           for (const item of list) {
             const toolName = item.tool || item.name;
             const toolArgs = item.args || item.parameters || item;
-            if (toolName && tools[toolName]) {
+            if (toolName && availableTools[toolName]) {
               addCall(toolName, toolArgs);
             }
           }
@@ -101,10 +101,10 @@ export class V0idAgent {
     }
 
     // 4. Pattern: Tag markers: [TOOL:write_file] { ... } [/TOOL]
-    const markerMatches = text.matchAll(/\[TOOL:([a-z_]+)\]([\s\S]*?)\[\/TOOL\]/gi);
+    const markerMatches = text.matchAll(/\[TOOL:([a-z0-9_-]+)\]([\s\S]*?)\[\/TOOL\]/gi);
     for (const match of markerMatches) {
       const toolName = match[1].toLowerCase();
-      if (tools[toolName]) {
+      if (availableTools[toolName]) {
         try {
           const args = JSON.parse(match[2].trim());
           addCall(toolName, args);

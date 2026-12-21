@@ -13,6 +13,7 @@ import {
   getToolsModule,
   getRouterModule,
   getGuardModule,
+  getMcpClientModule,
   resolveProjectDir,
   seedDefaultPluginsIfEmpty
 } from '../../lib/v0idServer';
@@ -163,11 +164,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           config_json: config_json || '{}',
           enabled: enabled !== undefined ? (enabled ? 1 : 0) : 1
         });
+        if (enabled === 0 || enabled === false) {
+          try { (await getMcpClientModule()).disconnectMcpServer(String(id)); } catch {}
+        }
         return res.status(200).json({ success: true, plugin: saved, plugins: nexus.getPlugins() });
       }
       if (req.method === 'DELETE') {
         const id = String(req.query.id || req.body?.id || '');
         if (!id) return res.status(400).json({ error: 'id é obrigatório' });
+        try { (await getMcpClientModule()).disconnectMcpServer(id); } catch {}
         nexus.deletePlugin(id);
         return res.status(200).json({ success: true, deleted: id, plugins: nexus.getPlugins() });
       }

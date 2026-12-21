@@ -1,0 +1,691 @@
+// =========================================================================
+// V0id OS — Real MCP Gateway Runtime (JSON-RPC 2.0 over stdio & HTTP)
+// Zero external dependencies. Supports:
+// - Standard MCP stdio (NDJSON + Content-Length framing)
+// - Streamable HTTP / JSON-RPC POST MCP servers (JSON + SSE responses)
+// - Security Guard command validation + output secret redaction & injection scan
+// - Dynamic injection of active MCP tools into V0id Chat/Agent runtime
+// =========================================================================
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import {
+  analyzeCommand,
+  redactSecrets,
+  scanUntrustedContent
+} from '../../01_core_security/security-guard/guard.js';
+
+const clients = (globalThis.__v0idMcpClients ??= new Map());
+
+const FORBIDDEN_MCP_BINS = new Set([
+  'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe',
+  'bash', 'sh', 'zsh', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32'
+]);
+
+const BLOCKED_META_HOSTS = new Set([
+  '169.254.169.254',
+  'metadata.google.internal',
+  'metadata.goog',
+  '100.100.100.200'
+]);
+
+export const MCP_PRESETS = [
+  {
+    id: 'mcp-memory',
+    name: 'Memory Knowledge Graph MCP',
+    description: 'Servidor MCP oficial de memória persistente em grafo de entidades e relações.',
+    category: 'mcp',
+    source_url: 'https://github.com/modelcontextprotocol/servers',
+    config: {
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-memory'],
+      env: {}
+    }
+  },
+  {
+    id: 'mcp-sequential-thinking',
+    name: 'Sequential Thinking MCP',
+    description: 'Servidor MCP oficial para raciocínio passo a passo estruturado e revisão de hipóteses.',
+    category: 'mcp',
+    source_url: 'https://github.com/modelcontextprotocol/servers',
+    config: {
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-sequential-thinking'],
+      env: {}
+    }
+  },
+  {
+    id: 'mcp-filesystem',
+    name: 'Filesystem Sandbox MCP',
+    description: 'Servidor MCP oficial de acesso estruturado a arquivos dentro de uma pasta permitida.',
+    category: 'mcp',
+    source_url: 'https://github.com/modelcontextprotocol/servers',
+    config: {
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-filesystem', 'projetos'],
+      env: {}
+    }
+  },
+  {
+    id: 'mcp-context7',
+    name: 'Context7 Live Docs MCP',
+    description: 'Busca documentação atualizada de bibliotecas e frameworks direto no chat do V0id.',
+    category: 'mcp',
+    source_url: 'https://github.com/upstash/context7',
+    config: {
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@upstash/context7-mcp@latest'],
+      env: {}
+    }
+  },
+  {
+    id: 'mcp-fetch',
+    name: 'Web Fetch MCP (Python uvx)',
+    description: 'Busca páginas web em Markdown limpo via mcp-server-fetch (requer uvx).',
+    category: 'mcp',
+    source_url: 'https://github.com/modelcontextprotocol/servers',
+    config: {
+      transport: 'stdio',
+      command: 'uvx',
+      args: ['mcp-server-fetch'],
+      env: {}
+    }
+  }
+];
+
+/** Node 22+ no Windows lança EINVAL ao spawnar .cmd sem shell; invocamos npx-cli.js via node.exe */
+export function resolveSpawnCommand(command, args = []) {
+  const cleanCmd = String(command || '').trim();
+  const safeArgs = Array.isArray(args) ? args.map(a => String(a)) : [];
+  if (process.platform === 'win32' && /^npx(?:\.cmd)?$/i.test(cleanCmd)) {
+    const npxCliJs = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+    if (fs.existsSync(npxCliJs)) {
+      return { bin: process.execPath, args: [npxCliJs, ...safeArgs] };
+    }
+  }
+  if (process.platform === 'win32' && /^node(?:\.exe)?$/i.test(cleanCmd)) {
+    return { bin: process.execPath, args: safeArgs };
+  }
+  return { bin: cleanCmd, args: safeArgs };
+}
+
+export function validateMcpConfig(cfg) {
+  if (!cfg || typeof cfg !== 'object') {
+    return { ok: false, reason: 'Configuração MCP ausente.' };
+  }
+
+  const transport = String(cfg.transport || (cfg.url ? 'http' : cfg.command ? 'stdio' : '')).toLowerCase();
+
+  if (transport === 'http' || transport === 'sse') {
+    const rawUrl = String(cfg.url || '').trim();
+    if (!rawUrl) return { ok: false, reason: 'URL do servidor MCP HTTP não informada.' };
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return { ok: false, reason: `URL MCP inválida: ${rawUrl}` };
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return { ok: false, reason: `Protocolo bloqueado (${parsed.protocol}). Use http:// ou https://.` };
+    }
+    if (BLOCKED_META_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return { ok: false, reason: `Host de metadados cloud bloqueado por SSRF Guard: ${parsed.hostname}` };
+    }
+    return { ok: true, transport: 'http', url: parsed.toString(), headers: cfg.headers || {} };
+  }
+
+  if (transport === 'stdio') {
+    const command = String(cfg.command || '').trim();
+    if (!command) return { ok: false, reason: 'Campo "command" obrigatório para servidor MCP stdio.' };
+    const baseBin = path.basename(command).toLowerCase();
+    if (FORBIDDEN_MCP_BINS.has(baseBin)) {
+      return { ok: false, reason: `Interpretador de shell bloqueado pelo Security Guard: ${baseBin}` };
+    }
+    const args = Array.isArray(cfg.args) ? cfg.args.map(a => String(a)) : [];
+    const joined = [command, ...args].join(' ');
+    const verdict = analyzeCommand(joined);
+    if (verdict.verdict === 'block') {
+      return { ok: false, reason: `Comando MCP bloqueado pelo Firewall [${verdict.ruleId}]: ${verdict.reason}` };
+    }
+    const env = cfg.env && typeof cfg.env === 'object' ? cfg.env : {};
+    return { ok: true, transport: 'stdio', command, args, env, cwd: cfg.cwd || undefined };
+  }
+
+  return { ok: false, reason: 'Este plugin não define um servidor MCP executável (informe command+args ou url).' };
+}
+
+export function parsePluginMcpConfig(plugin) {
+  if (!plugin) return null;
+  let parsed = {};
+  try {
+    parsed = typeof plugin.config_json === 'string'
+      ? JSON.parse(plugin.config_json || '{}')
+      : (plugin.config_json || {});
+  } catch {
+    parsed = {};
+  }
+
+  // Suporta formato padrão { mcpServers: { name: { command, args, env } } }
+  if (parsed.mcpServers && typeof parsed.mcpServers === 'object') {
+    const firstKey = Object.keys(parsed.mcpServers)[0];
+    if (firstKey && typeof parsed.mcpServers[firstKey] === 'object') {
+      parsed = { ...parsed, ...parsed.mcpServers[firstKey] };
+    }
+  }
+
+  if (parsed.command || parsed.url || parsed.transport === 'stdio' || parsed.transport === 'http') {
+    return {
+      transport: parsed.transport || (parsed.url ? 'http' : 'stdio'),
+      command: parsed.command || '',
+      args: Array.isArray(parsed.args) ? parsed.args : [],
+      env: parsed.env && typeof parsed.env === 'object' ? parsed.env : {},
+      url: parsed.url || '',
+      headers: parsed.headers && typeof parsed.headers === 'object' ? parsed.headers : {},
+      cwd: parsed.cwd || undefined
+    };
+  }
+  return null;
+}
+
+function sanitizeToolIdPart(raw) {
+  return String(raw || 'mcp')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 28) || 'mcp';
+}
+
+function formatMcpToolOutput(result, serverName, toolName) {
+  let rawText = '';
+  if (result && Array.isArray(result.content)) {
+    rawText = result.content.map(block => {
+      if (typeof block === 'string') return block;
+      if (block?.type === 'text') return String(block.text || '');
+      if (block?.type === 'resource') return `[Resource ${block.resource?.uri || ''}]: ${block.resource?.text || ''}`;
+      return JSON.stringify(block);
+    }).join('\n');
+  } else if (typeof result === 'string') {
+    rawText = result;
+  } else {
+    rawText = JSON.stringify(result ?? {}, null, 2);
+  }
+
+  const redacted = redactSecrets(rawText);
+  const inj = scanUntrustedContent(redacted, `mcp:${serverName}/${toolName}`);
+  const finalText = inj.suspicious ? inj.wrapped : redacted;
+  return {
+    text: finalText.slice(0, 24000),
+    isError: Boolean(result?.isError),
+    suspicious: Boolean(inj.suspicious)
+  };
+}
+
+// =========================================================================
+// STDIO MCP CONNECTION (NDJSON + Content-Length JSON-RPC 2.0)
+// =========================================================================
+
+class StdioMcpConnection {
+  constructor(pluginId, name, config, cwdFallback) {
+    this.pluginId = pluginId;
+    this.name = name;
+    this.config = config;
+    this.cwdFallback = cwdFallback;
+    this.proc = null;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.buffer = Buffer.alloc(0);
+    this.stderrLines = [];
+    this.tools = [];
+    this.serverInfo = null;
+    this.status = 'disconnected';
+    this.lastError = null;
+    this.connectedAt = null;
+  }
+
+  _pushStderr(chunk) {
+    const lines = String(chunk || '').split(/\r?\n/).filter(l => l.trim());
+    for (const l of lines) {
+      this.stderrLines.push(redactSecrets(l));
+      if (this.stderrLines.length > 60) this.stderrLines.shift();
+    }
+  }
+
+  _handleMessage(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.id !== undefined && this.pending.has(msg.id)) {
+      const p = this.pending.get(msg.id);
+      this.pending.delete(msg.id);
+      clearTimeout(p.timer);
+      if (msg.error) {
+        p.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+      } else {
+        p.resolve(msg.result);
+      }
+    }
+  }
+
+  _consumeBuffer() {
+    while (this.buffer.length > 0) {
+      // 1. Suporta framing Content-Length (LSP/MCP legado)
+      const headStr = this.buffer.subarray(0, Math.min(64, this.buffer.length)).toString('utf8');
+      if (/^Content-Length:\s*\d+/i.test(headStr)) {
+        const sepIdx = this.buffer.indexOf('\r\n\r\n');
+        if (sepIdx === -1) return;
+        const headerText = this.buffer.subarray(0, sepIdx).toString('utf8');
+        const m = headerText.match(/Content-Length:\s*(\d+)/i);
+        const len = m ? Number(m[1]) : 0;
+        const total = sepIdx + 4 + len;
+        if (this.buffer.length < total) return;
+        const body = this.buffer.subarray(sepIdx + 4, total).toString('utf8');
+        this.buffer = this.buffer.subarray(total);
+        try { this._handleMessage(JSON.parse(body)); } catch {}
+        continue;
+      }
+
+      // 2. Framing padrão MCP stdio: JSON delimitado por linha (\n)
+      const nlIdx = this.buffer.indexOf(0x0a);
+      if (nlIdx === -1) return;
+      const line = this.buffer.subarray(0, nlIdx).toString('utf8').trim();
+      this.buffer = this.buffer.subarray(nlIdx + 1);
+      if (!line) continue;
+      try {
+        this._handleMessage(JSON.parse(line));
+      } catch {
+        // Ignora logs soltos no stdout que não sejam JSON-RPC
+        this._pushStderr(`[stdout] ${line}`);
+      }
+    }
+  }
+
+  request(method, params = {}, timeoutMs = 25000) {
+    if (!this.proc || this.proc.killed || !this.proc.stdin?.writable) {
+      return Promise.reject(new Error('Servidor MCP stdio não está conectado.'));
+    }
+    const id = this.nextId++;
+    const payload = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n';
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Timeout (${Math.round(timeoutMs / 1000)}s) aguardando "${method}" do MCP "${this.name}".`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      try {
+        this.proc.stdin.write(payload, 'utf8');
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(err);
+      }
+    });
+  }
+
+  notify(method, params = {}) {
+    if (!this.proc || !this.proc.stdin?.writable) return;
+    try {
+      this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n', 'utf8');
+    } catch {}
+  }
+
+  async connect() {
+    this.disconnect();
+    this.status = 'connecting';
+    this.lastError = null;
+    this.stderrLines = [];
+
+    const { bin, args } = resolveSpawnCommand(this.config.command, this.config.args);
+    const mergedEnv = { ...process.env, ...(this.config.env || {}) };
+    const cwd = this.config.cwd && fs.existsSync(this.config.cwd) ? this.config.cwd : this.cwdFallback;
+
+    const proc = spawn(bin, args, {
+      cwd,
+      env: mergedEnv,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true
+    });
+    this.proc = proc;
+
+    proc.stdout.on('data', (chunk) => {
+      this.buffer = Buffer.concat([this.buffer, chunk]);
+      this._consumeBuffer();
+    });
+    proc.stderr.on('data', (chunk) => this._pushStderr(chunk));
+
+    const earlyExit = new Promise((_, reject) => {
+      proc.once('error', (err) => {
+        this.status = 'error';
+        this.lastError = `Falha ao iniciar processo MCP (${bin}): ${err.message}`;
+        reject(new Error(this.lastError));
+      });
+      proc.once('exit', (code) => {
+        const tail = this.stderrLines.slice(-4).join(' | ');
+        const msg = `Servidor MCP encerrou inesperadamente (exit ${code ?? '?'}).${tail ? ` Detalhes: ${tail}` : ''}`;
+        if (this.status === 'connecting') {
+          this.status = 'error';
+          this.lastError = msg;
+          reject(new Error(msg));
+        } else {
+          this.status = 'disconnected';
+        }
+        for (const [, p] of this.pending) {
+          clearTimeout(p.timer);
+          p.reject(new Error(msg));
+        }
+        this.pending.clear();
+      });
+    });
+
+    try {
+      const initResult = await Promise.race([
+        this.request('initialize', {
+          protocolVersion: '2024-11-05',
+          capabilities: { tools: {} },
+          clientInfo: { name: 'V0id-OS', version: '1.0.0' }
+        }, 30000),
+        earlyExit
+      ]);
+      this.serverInfo = initResult?.serverInfo || null;
+      this.notify('notifications/initialized', {});
+
+      const listed = await Promise.race([
+        this.request('tools/list', {}, 15000),
+        earlyExit
+      ]);
+      this.tools = Array.isArray(listed?.tools) ? listed.tools : [];
+      this.status = 'connected';
+      this.connectedAt = new Date().toISOString();
+      return this.getSummary();
+    } catch (err) {
+      this.status = 'error';
+      this.lastError = err.message;
+      this.disconnect(false);
+      throw err;
+    }
+  }
+
+  async callTool(toolName, args = {}) {
+    if (this.status !== 'connected') {
+      await this.connect();
+    }
+    const started = Date.now();
+    const result = await this.request('tools/call', { name: toolName, arguments: args || {} }, 45000);
+    const formatted = formatMcpToolOutput(result, this.name, toolName);
+    return { ...formatted, raw: result, durationMs: Date.now() - started };
+  }
+
+  disconnect(resetStatus = true) {
+    for (const [, p] of this.pending) {
+      clearTimeout(p.timer);
+      p.reject(new Error('Servidor MCP desconectado.'));
+    }
+    this.pending.clear();
+    if (this.proc) {
+      try { this.proc.kill(); } catch {}
+      this.proc = null;
+    }
+    this.buffer = Buffer.alloc(0);
+    if (resetStatus) {
+      this.status = 'disconnected';
+    }
+  }
+
+  getSummary() {
+    return {
+      pluginId: this.pluginId,
+      name: this.name,
+      transport: 'stdio',
+      status: this.status,
+      serverInfo: this.serverInfo,
+      tools: this.tools,
+      toolCount: this.tools.length,
+      lastError: this.lastError,
+      stderr: this.stderrLines.slice(-20),
+      connectedAt: this.connectedAt
+    };
+  }
+}
+
+// =========================================================================
+// HTTP / STREAMABLE HTTP MCP CONNECTION (JSON-RPC 2.0 POST)
+// =========================================================================
+
+class HttpMcpConnection {
+  constructor(pluginId, name, config) {
+    this.pluginId = pluginId;
+    this.name = name;
+    this.config = config;
+    this.nextId = 1;
+    this.sessionId = null;
+    this.tools = [];
+    this.serverInfo = null;
+    this.status = 'disconnected';
+    this.lastError = null;
+    this.connectedAt = null;
+  }
+
+  async _rpc(method, params = {}, timeoutMs = 25000, isNotification = false) {
+    const body = isNotification
+      ? { jsonrpc: '2.0', method, params }
+      : { jsonrpc: '2.0', id: this.nextId++, method, params };
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json, text/event-stream',
+      ...(this.config.headers || {})
+    };
+    if (this.sessionId) headers['Mcp-Session-Id'] = this.sessionId;
+
+    const resp = await fetch(this.config.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+
+    const sid = resp.headers.get('mcp-session-id');
+    if (sid) this.sessionId = sid;
+
+    if (isNotification) return null;
+    if (!resp.ok) {
+      const errTxt = (await resp.text().catch(() => '')).slice(0, 300);
+      throw new Error(`HTTP ${resp.status} do servidor MCP ${this.config.url}: ${errTxt}`);
+    }
+
+    const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+    let parsed = null;
+    if (ctype.includes('text/event-stream')) {
+      const sseText = await resp.text();
+      const dataLines = sseText.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trim());
+      for (let i = dataLines.length - 1; i >= 0; i--) {
+        try {
+          const obj = JSON.parse(dataLines[i]);
+          if (obj && (obj.result !== undefined || obj.error !== undefined)) {
+            parsed = obj;
+            break;
+          }
+        } catch {}
+      }
+    } else {
+      parsed = await resp.json();
+    }
+
+    if (!parsed) throw new Error('Resposta JSON-RPC vazia do servidor MCP HTTP.');
+    if (parsed.error) throw new Error(parsed.error.message || JSON.stringify(parsed.error));
+    return parsed.result;
+  }
+
+  async connect() {
+    this.status = 'connecting';
+    this.lastError = null;
+    try {
+      const initResult = await this._rpc('initialize', {
+        protocolVersion: '2024-11-05',
+        capabilities: { tools: {} },
+        clientInfo: { name: 'V0id-OS', version: '1.0.0' }
+      });
+      this.serverInfo = initResult?.serverInfo || null;
+      await this._rpc('notifications/initialized', {}, 5000, true).catch(() => {});
+      const listed = await this._rpc('tools/list', {}, 15000);
+      this.tools = Array.isArray(listed?.tools) ? listed.tools : [];
+      this.status = 'connected';
+      this.connectedAt = new Date().toISOString();
+      return this.getSummary();
+    } catch (err) {
+      this.status = 'error';
+      this.lastError = err.message;
+      throw err;
+    }
+  }
+
+  async callTool(toolName, args = {}) {
+    if (this.status !== 'connected') {
+      await this.connect();
+    }
+    const started = Date.now();
+    const result = await this._rpc('tools/call', { name: toolName, arguments: args || {} }, 45000);
+    const formatted = formatMcpToolOutput(result, this.name, toolName);
+    return { ...formatted, raw: result, durationMs: Date.now() - started };
+  }
+
+  disconnect() {
+    this.sessionId = null;
+    this.status = 'disconnected';
+  }
+
+  getSummary() {
+    return {
+      pluginId: this.pluginId,
+      name: this.name,
+      transport: 'http',
+      status: this.status,
+      serverInfo: this.serverInfo,
+      tools: this.tools,
+      toolCount: this.tools.length,
+      lastError: this.lastError,
+      stderr: [],
+      connectedAt: this.connectedAt
+    };
+  }
+}
+
+// =========================================================================
+// PUBLIC GATEWAY API
+// =========================================================================
+
+export async function connectMcpServer(plugin, cwdFallback = process.cwd()) {
+  const cfg = parsePluginMcpConfig(plugin);
+  const valid = validateMcpConfig(cfg);
+  if (!valid.ok) {
+    throw new Error(valid.reason);
+  }
+
+  const existing = clients.get(plugin.id);
+  if (existing) existing.disconnect();
+
+  const conn = valid.transport === 'http'
+    ? new HttpMcpConnection(plugin.id, plugin.name || plugin.id, valid)
+    : new StdioMcpConnection(plugin.id, plugin.name || plugin.id, valid, cwdFallback);
+
+  clients.set(plugin.id, conn);
+  return await conn.connect();
+}
+
+export function disconnectMcpServer(pluginId) {
+  const existing = clients.get(pluginId);
+  if (!existing) return { disconnected: false };
+  existing.disconnect();
+  clients.delete(pluginId);
+  return { disconnected: true, pluginId };
+}
+
+export function getMcpStatuses() {
+  const out = {};
+  for (const [id, conn] of clients.entries()) {
+    out[id] = conn.getSummary();
+  }
+  return out;
+}
+
+export async function callMcpTool(plugin, toolName, args = {}, cwdFallback = process.cwd()) {
+  let conn = clients.get(plugin.id);
+  if (!conn || conn.status !== 'connected') {
+    await connectMcpServer(plugin, cwdFallback);
+    conn = clients.get(plugin.id);
+  }
+  if (!conn) throw new Error(`Servidor MCP "${plugin.id}" não disponível.`);
+  return await conn.callTool(toolName, args);
+}
+
+export function isBuiltinPluginEnabled(nexus, pluginId) {
+  try {
+    const plugins = nexus.getPlugins();
+    const hit = plugins.find(p => p.id === pluginId);
+    return hit ? Boolean(hit.enabled) : true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Monta definições e handlers dinâmicos de todas as tools dos servidores MCP
+ * conectados e ativos no Nexus DB para injeção direta no Chat/Agent ReAct.
+ */
+export function getActiveMcpToolRuntime(nexus) {
+  const toolDefinitions = [];
+  const toolHandlers = {};
+  const activeServers = [];
+
+  let enabledIds = new Set();
+  try {
+    enabledIds = new Set(
+      nexus.getPlugins().filter(p => p.enabled).map(p => p.id)
+    );
+  } catch {}
+
+  for (const [pluginId, conn] of clients.entries()) {
+    if (conn.status !== 'connected') continue;
+    if (enabledIds.size > 0 && !enabledIds.has(pluginId)) continue;
+    if (!Array.isArray(conn.tools) || conn.tools.length === 0) continue;
+
+    const srvSlug = sanitizeToolIdPart(pluginId);
+    activeServers.push({ id: pluginId, name: conn.name, toolCount: conn.tools.length });
+
+    for (const tool of conn.tools) {
+      if (!tool?.name) continue;
+      const toolSlug = sanitizeToolIdPart(tool.name);
+      const fullName = `mcp__${srvSlug}__${toolSlug}`;
+      const schema = tool.inputSchema && typeof tool.inputSchema === 'object'
+        ? tool.inputSchema
+        : { type: 'object', properties: {} };
+
+      toolDefinitions.push({
+        type: 'function',
+        function: {
+          name: fullName,
+          description: `[MCP ${conn.name}] ${tool.description || tool.name}`,
+          parameters: {
+            type: 'object',
+            properties: schema.properties || {},
+            required: Array.isArray(schema.required) ? schema.required : []
+          }
+        }
+      });
+
+      const originalToolName = tool.name;
+      toolHandlers[fullName] = async (callArgs = {}) => {
+        // Remove metadados internos injetados pelo chat.ts antes de enviar ao MCP externo
+        const cleanArgs = { ...callArgs };
+        delete cleanArgs.projectRoot;
+        delete cleanArgs.rtkSlim;
+        const res = await conn.callTool(originalToolName, cleanArgs);
+        return res.isError ? `[MCP ERRO] ${res.text}` : res.text;
+      };
+    }
+  }
+
+  return { toolDefinitions, toolHandlers, activeServers };
+}

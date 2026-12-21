@@ -10,7 +10,8 @@ import {
   getRouterModule,
   getToolsModule,
   getAgentModule,
-  getFlowBridgeModule
+  getFlowBridgeModule,
+  getMcpClientModule
 } from '../../lib/v0idServer';
 
 const pendingApprovals: Map<string, (approved: boolean) => void> =
@@ -170,6 +171,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { OmniRouter, TOOL_DEFINITIONS } = await getRouterModule();
     const { tools, analyzeCommand, checkFileAccess, redactSecrets, ensureGitInPath, listSnapshots, rollbackSnapshot } = await getToolsModule();
     const { V0idAgent } = await getAgentModule();
+    const { getActiveMcpToolRuntime, isBuiltinPluginEnabled } = await getMcpClientModule();
+
+    const graphifyPluginEnabled = isBuiltinPluginEnabled(nexus, 'graphify-ast');
+    const flowPluginEnabled = isBuiltinPluginEnabled(nexus, 'google-flow-bridge');
+    const mcpRuntime = getActiveMcpToolRuntime(nexus);
 
     // Mescla toggles enviados pela UI com as regras persistidas em SQLite
     const savedRules = nexus.getSetting('v0id_rules', DEFAULT_SYSTEM_RULES);
@@ -225,15 +231,19 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
     if (toggles?.ponytail) {
       systemPrompt += '\n\n[MODO PONYTAIL ATIVO]: Pragmatismo sênior. Resolva o problema completo com o menor diff funcional possível, sem abstrações extras.';
     }
-    if (toggles?.graphify && projectRoot && fs.existsSync(path.join(projectRoot, 'graphify-out', 'graph.json'))) {
+    if (toggles?.graphify && graphifyPluginEnabled && projectRoot && fs.existsSync(path.join(projectRoot, 'graphify-out', 'graph.json'))) {
       systemPrompt += '\n\n[GRAPHIFY ATIVO]: Existe um grafo AST em `graphify-out/`. Prefira consultar `graphify(action: "query")` para dúvidas de arquitetura.';
+    }
+    if (mcpRuntime.activeServers.length > 0) {
+      const srvList = mcpRuntime.activeServers.map((s: any) => `${s.name} (${s.toolCount} tools)`).join(', ');
+      systemPrompt += `\n\n[SERVIDORES MCP CONECTADOS]: Você tem acesso real às ferramentas dos servidores MCP ativos: ${srvList}. Use as tools prefixadas com \`mcp__\` quando relevantes.`;
     }
     if (toggles?.rtkSlim === false) {
       systemPrompt += '\n\n[MODO DETALHADO]: Apresente saídas técnicas completas sem resumir excessivamente.';
     }
 
     // Créditos reais do Google Flow — APENAS quando a mensagem mencionar geração de mídia ou Flow explicitamente
-    if (/\b(imagem|imagens|image|foto|v[íi]deo|animar|anima[çc][ãa]o|nano\s*banana|google\s*flow|cr[ée]ditos?\s*(do\s*)?flow)\b/i.test(message)) {
+    if (flowPluginEnabled && /\b(imagem|imagens|image|foto|v[íi]deo|animar|anima[çc][ãa]o|nano\s*banana|google\s*flow|cr[ée]ditos?\s*(do\s*)?flow)\b/i.test(message)) {
       try {
         const { flowBridge } = await getFlowBridgeModule();
         if (flowBridge.isConfigured()) {
@@ -496,11 +506,14 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
     let chosenTier: any = 1;
     let chosenModel = 'default';
 
-    const baseToolDefs = toggles?.graphify === false
-      ? TOOL_DEFINITIONS.filter((t: any) => t.function?.name !== 'graphify')
-      : TOOL_DEFINITIONS;
+    const allowGraphifyTool = toggles?.graphify !== false && graphifyPluginEnabled;
+    const coreToolDefs = allowGraphifyTool
+      ? TOOL_DEFINITIONS
+      : TOOL_DEFINITIONS.filter((t: any) => t.function?.name !== 'graphify');
+    const baseToolDefs = [...coreToolDefs, ...mcpRuntime.toolDefinitions];
+    const activeToolsMap: Record<string, any> = { ...tools, ...mcpRuntime.toolHandlers };
     const allowedToolDefs = isPlanMode
-      ? baseToolDefs.filter((t: any) => READ_ONLY_TOOLS.has(t.function?.name))
+      ? coreToolDefs.filter((t: any) => READ_ONLY_TOOLS.has(t.function?.name))
       : baseToolDefs;
 
     const MAX_TURNS = 20;
@@ -540,9 +553,9 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
       chosenModel = response.model || chosenModel;
       const responseText = response.text || '';
 
-      const toolCalls = agent.parseTools(responseText, response.toolCalls, { tools, allowGhostWrite: false });
+      const toolCalls = agent.parseTools(responseText, response.toolCalls, { tools: activeToolsMap, allowGhostWrite: false });
       const filteredCalls = toolCalls.filter((c: any) => {
-        if (toggles?.graphify === false && c.tool === 'graphify') return false;
+        if (!allowGraphifyTool && c.tool === 'graphify') return false;
         if (isPlanMode && !READ_ONLY_TOOLS.has(c.tool)) return false;
         return true;
       });
@@ -555,7 +568,7 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
       const turnResults: any[] = [];
       for (const tc of filteredCalls) {
         if (isAborted) break;
-        if (tools[tc.tool]) {
+        if (activeToolsMap[tc.tool]) {
           emitEvent('tool_start', { tool: tc.tool, args: tc.args, turn: turn + 1 });
           try {
             if (tc.tool === 'generate_image') {
@@ -611,7 +624,7 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
                 }
               }
             }
-            const r = await tools[tc.tool]({
+            const r = await activeToolsMap[tc.tool]({
               ...(tc.args || {}),
               projectRoot: projectRoot || undefined,
               rtkSlim: toggles?.rtkSlim !== false
