@@ -108,9 +108,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/package.json": {
-    "mtime": 1797782776.1574538,
-    "seen": 1797782898.7461724,
-    "ast_hash": "dd05936eed909bb94de9dce0c9865d0b",
+    "mtime": 1797884084.751307,
+    "seen": 1797884649.2547736,
+    "ast_hash": "882b8ad941d620a22ef59a29785e4ea2",
     "semantic_hash": ""
   },
   "ui-launcher/pages/_app.tsx": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/GameStudioEngineView.tsx": {
-    "mtime": 1797875172.7769873,
-    "seen": 1797875342.2205293,
-    "ast_hash": "94c00fe296ba9c4708dcb382f9288dad",
+    "mtime": 1797884369.543233,
+    "seen": 1797884649.2547736,
+    "ast_hash": "8debb842720a24f76716ec8230aea0f5",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/MarketingAgencyView.tsx": {
@@ -288,9 +288,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/game.ts": {
-    "mtime": 1797875079.6702633,
-    "seen": 1797875342.2205293,
-    "ast_hash": "3ddda40f7fee8c42a2bc76fda967d665",
+    "mtime": 1797884252.596837,
+    "seen": 1797884649.2547736,
+    "ast_hash": "3608bf69287c65c29f437ac6a634a8b2",
     "semantic_hash": ""
   },
   "04_studios_tools/game-studio/blender/blender_headless_pipeline.py": {
@@ -618,9 +618,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/lib/v0idServer.ts": {
-    "mtime": 1797871808.7689247,
-    "seen": 1797871962.3832788,
-    "ast_hash": "1d86b4a96f6ad8af1cf47183bcc7e5af",
+    "mtime": 1797884251.8502586,
+    "seen": 1797884649.2547736,
+    "ast_hash": "5c3179019c808ea3c53c25cb277cdd7a",
     "semantic_hash": ""
   },
   "01_core_security/security-guard/guard.js": {
@@ -657,6 +657,24 @@
     "mtime": 1797871999.4871542,
     "seen": 1797872144.0339386,
     "ast_hash": "88ddc9c29398af50df2731e1408a193b",
+    "semantic_hash": ""
+  },
+  "04_studios_tools/game-studio/engine_runtime.js": {
+    "mtime": 1797884566.9022734,
+    "seen": 1797884649.2497783,
+    "ast_hash": "8127c2d9807842e5dbb0e9a397de7454",
+    "semantic_hash": ""
+  },
+  "04_studios_tools/game-studio/engine_runtime.test.js": {
+    "mtime": 1797884463.4750044,
+    "seen": 1797884649.2497783,
+    "ast_hash": "e95c82912a257b2f7db88fad62e97258",
+    "semantic_hash": ""
+  },
+  "ui-launcher/components/Model3DViewer.tsx": {
+    "mtime": 1797884171.9235506,
+    "seen": 1797884649.2497783,
+    "ast_hash": "4db3923034b5b7578075a446d42a9569",
     "semantic_hash": ""
   }
 }

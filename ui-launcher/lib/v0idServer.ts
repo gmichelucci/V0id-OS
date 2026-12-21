@@ -82,6 +82,14 @@ export async function getFlowBridgeModule() {
   return g.__v0idFlowBridgeModule;
 }
 
+export async function getGameRuntimeModule() {
+  if (!g.__v0idGameRuntimeModule) {
+    const rtUrl = pathToFileURL(path.join(V0ID_ROOT, '04_studios_tools', 'game-studio', 'engine_runtime.js')).href;
+    g.__v0idGameRuntimeModule = await dynamicImport(rtUrl);
+  }
+  return g.__v0idGameRuntimeModule;
+}
+
 export async function resolveProjectDir(projectId?: string): Promise<string | null> {
   const cleanId = String(projectId || 'global').toLowerCase().trim();
   if (cleanId === 'global' || cleanId === 'geral') return null;
