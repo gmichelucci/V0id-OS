@@ -1,4 +1,5 @@
 {
+  "0": "CodeGameStudioView.tsx",
   "1": "GlobalChatView.tsx",
   "2": "NexusDB",
   "3": "index.js",
@@ -22,11 +23,11 @@
   "21": "INTERACTIVE_TEST_REPORT.md",
   "22": "SCENES_INDEX.md",
   "23": "v0id_engine.cpp",
-  "24": "V0idAgent",
+  "24": "guard.test.js",
   "25": "BlackHoleIcon",
   "26": "tools.js",
   "27": "v0id_daily_routine.mjs",
-  "28": "cli.js",
+  "28": "scanner.js",
   "29": "StudioView.tsx",
   "30": "ExecutiveStudioView.tsx",
   "31": "generate_multi_res_icon.mjs",
@@ -35,12 +36,9 @@
   "34": ".clearHibernation",
   "35": "middleware.ts",
   "36": ".constructor",
-  "37": "ProjectFileTree.tsx",
+  "37": "guard.js",
   "38": "nexus.js",
-  "39": "AutomationsView.tsx",
-  "40": "flow_client.js",
-  "42": "agent.test.js",
+  "39": "setup.js",
   "43": ".getDailyConfig",
-  "44": ".getProposal",
-  "45": "_app.tsx"
+  "44": ".getProposal"
 }

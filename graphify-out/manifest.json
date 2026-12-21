@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/CodeGameStudioView.tsx": {
-    "mtime": 1797871878.6739776,
-    "seen": 1797871962.3832788,
-    "ast_hash": "1f0c59aabcddd294b5b8cbb88ce34112",
+    "mtime": 1797872066.3538966,
+    "seen": 1797872144.0339386,
+    "ast_hash": "53ef785bc3a178106752e666f6546773",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/CoreSoulView.tsx": {
@@ -651,6 +651,12 @@
     "mtime": 1797871748.1809006,
     "seen": 1797871962.3832788,
     "ast_hash": "3c249b0adfa898d9f00283e178245a11",
+    "semantic_hash": ""
+  },
+  "ui-launcher/lib/useStudioChat.ts": {
+    "mtime": 1797871999.4871542,
+    "seen": 1797872144.0339386,
+    "ast_hash": "88ddc9c29398af50df2731e1408a193b",
     "semantic_hash": ""
   }
 }
