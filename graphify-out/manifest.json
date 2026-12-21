@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/tools.js": {
-    "mtime": 1797871669.7153223,
-    "seen": 1797871962.3832788,
-    "ast_hash": "229e48b331f7fa95cb4feb5750e63612",
+    "mtime": 1797875506.1104023,
+    "seen": 1797875699.7572856,
+    "ast_hash": "2bb5e9d301a6673648a5c04a993a482f",
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/ws_server.js": {
@@ -246,9 +246,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/OmniMediaStudioView.tsx": {
-    "mtime": 1797803103.8604102,
-    "seen": 1797803260.6243987,
-    "ast_hash": "13043bc50ee8c41ddc81a2974a6ccfa2",
+    "mtime": 1797875487.3849425,
+    "seen": 1797875699.7572856,
+    "ast_hash": "fced23dac2fffee91602315eb828208e",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/PluginsMcpAuditView.tsx": {
@@ -522,9 +522,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/omnimedia.ts": {
-    "mtime": 1797802622.5989735,
-    "seen": 1797803260.6243987,
-    "ast_hash": "0519b7613cbeca1bbc83978ec45103eb",
+    "mtime": 1797875401.934655,
+    "seen": 1797875699.7572856,
+    "ast_hash": "c2b806bfccb2b5fb002c152e0b63b3fc",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/security.ts": {

@@ -502,11 +502,8 @@ export const tools = {
     const isBananaRequested = !uncensored && (requestedModel.includes('banana') || requestedModel.includes('flow') || requestedModel === 'auto');
     if (isBananaRequested) {
       try {
-        const clientPath = pathToFileURL(path.resolve(cwd, '01_core_security', 'flow-bridge', 'flow_client.js')).href + `?t=${Date.now()}`;
-        const { flowBridge: liveBridge } = await import(clientPath);
-        const bridge = liveBridge || flowBridge;
-        if (bridge && bridge.isConfigured()) {
-          const flowRes = await bridge.generateImage({ prompt, aspectRatio, timeoutMs: 65000 });
+        if (flowBridge && flowBridge.isConfigured()) {
+          const flowRes = await flowBridge.generateImage({ prompt, aspectRatio, timeoutMs: 65000 });
           if (flowRes && flowRes.buffer) {
             return saveAndReturn(flowRes.buffer, flowRes.modelUsed, flowRes.format || 'jpg');
           }
@@ -691,24 +688,28 @@ export const tools = {
     const audioSynth = `aevalsrc=exprs='0.16*sin(2*PI*55*t)+0.08*sin(2*PI*110*t)+0.05*sin(2*PI*220*t+sin(2*PI*0.1*t))':s=44100,afade=t=in:ss=0:d=1,afade=t=out:st=${duration - 1}:d=1`;
 
     // Execução segura sem shell interpolation via execFileSync('ffmpeg', [...])
-    const ffmpegArgs = [
+    const videoOnlyArgs = [
       '-y', '-loop', '1', '-t', String(duration), '-i', sourceImgPath,
-      '-f', 'lavfi', '-t', String(duration), '-i', audioSynth,
-      '-filter_complex', `[0:v]${filter},format=yuv420p[v];[1:a]volume=1.0[a]`,
-      '-map', '[v]', '-map', '[a]',
-      '-c:v', 'libx264', '-preset', 'fast', '-crf', '20',
-      '-c:a', 'aac', '-b:a', '192k', '-shortest', publicVideoPath
+      '-vf', `${filter},format=yuv420p`,
+      '-c:v', 'libx264', '-preset', 'fast', '-crf', '20', publicVideoPath
     ];
 
-    try {
-      execFileSync('ffmpeg', ffmpegArgs, { stdio: 'pipe', windowsHide: true });
-    } catch {
-      const fallbackArgs = [
+    if (withMusic) {
+      const ffmpegArgs = [
         '-y', '-loop', '1', '-t', String(duration), '-i', sourceImgPath,
-        '-vf', `${filter},format=yuv420p`,
-        '-c:v', 'libx264', '-preset', 'fast', '-crf', '20', publicVideoPath
+        '-f', 'lavfi', '-t', String(duration), '-i', audioSynth,
+        '-filter_complex', `[0:v]${filter},format=yuv420p[v];[1:a]volume=1.0[a]`,
+        '-map', '[v]', '-map', '[a]',
+        '-c:v', 'libx264', '-preset', 'fast', '-crf', '20',
+        '-c:a', 'aac', '-b:a', '192k', '-shortest', publicVideoPath
       ];
-      execFileSync('ffmpeg', fallbackArgs, { stdio: 'pipe', windowsHide: true });
+      try {
+        execFileSync('ffmpeg', ffmpegArgs, { stdio: 'pipe', windowsHide: true });
+      } catch {
+        execFileSync('ffmpeg', videoOnlyArgs, { stdio: 'pipe', windowsHide: true });
+      }
+    } else {
+      execFileSync('ffmpeg', videoOnlyArgs, { stdio: 'pipe', windowsHide: true });
     }
 
     try {
