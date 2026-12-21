@@ -32,7 +32,7 @@ class V0ID_PT_MainPanel(bpy.types.Panel):
 
         layout.separator()
         layout.operator("v0id.export_game_model", text="🚀 Exportar para V0id Engine (.glb)", icon='EXPORT')
-        layout.operator("v0id.export_omnimedia_render", text="🎬 Renderizar Cutscene para OmniMedia", icon='RENDER_STILL')
+        layout.operator("v0id.export_omnimedia_render", text="🖼️ Renderizar Frame PNG para OmniMedia", icon='RENDER_STILL')
 
 class V0ID_OT_ExportGameModel(bpy.types.Operator):
     bl_idname = "v0id.export_game_model"
@@ -40,7 +40,7 @@ class V0ID_OT_ExportGameModel(bpy.types.Operator):
 
     def execute(self, context):
         scene = context.scene
-        target_dir = scene.v0id_target_path
+        target_dir = bpy.path.abspath(scene.v0id_target_path)
         model_name = scene.v0id_model_name.strip() or "asset_v0id"
 
         if not os.path.exists(target_dir):
@@ -67,11 +67,11 @@ class V0ID_OT_ExportGameModel(bpy.types.Operator):
 
 class V0ID_OT_ExportOmniMediaRender(bpy.types.Operator):
     bl_idname = "v0id.export_omnimedia_render"
-    bl_label = "Renderizar Cutscene para OmniMedia"
+    bl_label = "Renderizar Frame PNG para OmniMedia"
 
     def execute(self, context):
         scene = context.scene
-        target_dir = scene.v0id_target_path
+        target_dir = bpy.path.abspath(scene.v0id_target_path)
         model_name = scene.v0id_model_name.strip() or "render_v0id"
         if target_dir and not os.path.exists(target_dir):
             os.makedirs(target_dir, exist_ok=True)
@@ -86,7 +86,7 @@ class V0ID_OT_ExportOmniMediaRender(bpy.types.Operator):
 def register():
     bpy.types.Scene.v0id_target_path = bpy.props.StringProperty(
         name="Pasta Alvo",
-        default="C:\\V0id\\projetos\\global\\src\\v0id-game-engine\\assets\\models\\",
+        default="C:\\V0id\\projetos\\v0id_game\\src\\v0id-game-engine\\assets\\models\\",
         subtype='DIR_PATH'
     )
     bpy.types.Scene.v0id_model_name = bpy.props.StringProperty(

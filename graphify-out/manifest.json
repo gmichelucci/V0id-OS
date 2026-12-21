@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/GameStudioEngineView.tsx": {
-    "mtime": 1797803103.657511,
-    "seen": 1797803260.6243987,
-    "ast_hash": "ac4bc798f003ad493351723ab0682a1e",
+    "mtime": 1797875172.7769873,
+    "seen": 1797875342.2205293,
+    "ast_hash": "94c00fe296ba9c4708dcb382f9288dad",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/MarketingAgencyView.tsx": {
@@ -288,9 +288,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/game.ts": {
-    "mtime": 1797871670.9068894,
-    "seen": 1797871962.3832788,
-    "ast_hash": "e2acfcd3cd761ce86cc5466c82afe377",
+    "mtime": 1797875079.6702633,
+    "seen": 1797875342.2205293,
+    "ast_hash": "3ddda40f7fee8c42a2bc76fda967d665",
     "semantic_hash": ""
   },
   "04_studios_tools/game-studio/blender/blender_headless_pipeline.py": {
@@ -300,9 +300,9 @@
     "semantic_hash": ""
   },
   "04_studios_tools/game-studio/blender/v0id_blender_addon.py": {
-    "mtime": 1797803179.44804,
-    "seen": 1797803260.6243987,
-    "ast_hash": "3e7ebdfb39ae2b04da29d3db7b3ae367",
+    "mtime": 1797875080.3275905,
+    "seen": 1797875342.2205293,
+    "ast_hash": "4dc091e5b0c4a0210c39fdc9b6cc9c85",
     "semantic_hash": ""
   },
   "v0id_self_healing_suite.mjs": {
