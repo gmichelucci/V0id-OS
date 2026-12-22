@@ -65,8 +65,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const action = String(req.query.action || req.body?.action || '');
     const nexus = await getNexus();
     const { mergeEnvContent, parseEnvContent, reloadEnv } = await getEnvModule();
-    const { ensureGitInPath, tools } = await getToolsModule();
-    const { maskEnvContent, unmaskPreservedEnvLines } = await getGuardModule();
+    const { ensureGitInPath, tools, createSnapshot } = await getToolsModule();
+    const { maskEnvContent, unmaskPreservedEnvLines, checkFileAccess, validateOutboundUrl } = await getGuardModule();
 
     // 1. LER V0ID_SPEC.md, SOUL.md, .env (MASCARADO por padrão!), regras e padrões GOLD
     if (req.method === 'GET' && action === 'config_files') {
@@ -89,7 +89,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         socialAccounts: {
           igTokenConfigured: Boolean(envParsed.INSTAGRAM_ACCESS_TOKEN),
           igAccountId: envParsed.INSTAGRAM_ACCOUNT_ID || '',
-          githubTokenConfigured: Boolean(envParsed.GITHUB_TOKEN)
+          githubTokenConfigured: Boolean(envParsed.GITHUB_TOKEN),
+          webhookConfigured: Boolean(envParsed.MARKETING_WEBHOOK_URL)
         },
         rules,
         goldMessages
@@ -251,7 +252,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // 6. FINANÇAS & PNCP REAL (Ledger SQLite escopado por projeto + API pública pncp.gov.br)
+    // 6. FINANÇAS & PNCP REAL (Ledger SQLite escopado por projeto + CSV + CFO IA + API oficial pncp.gov.br)
     if (action === 'finances') {
       const projectId = String((req.query.projectId as string) || req.body?.projectId || 'global').toLowerCase().trim();
       const summarize = (list: any[]) => {
@@ -260,33 +261,162 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return { income, expense, balance: income - expense };
       };
       if (req.method === 'GET') {
-        const entries = nexus.getFinanceEntries(200, projectId);
+        const entries = nexus.getFinanceEntries(500, projectId);
         return res.status(200).json({ success: true, projectId, entries, summary: summarize(entries) });
       }
       if (req.method === 'POST') {
+        const mode = String(req.body?.mode || 'add');
+
+        if (mode === 'update') {
+          const { id, type, category, description, amount, entry_date } = req.body || {};
+          if (!id) return res.status(400).json({ error: 'id obrigatório para atualizar lançamento.' });
+          const updated = nexus.updateFinanceEntry(id, { type, category, description, amount, entry_date });
+          const entries = nexus.getFinanceEntries(500, projectId);
+          return res.status(200).json({ success: true, projectId, entry: updated, entries, summary: summarize(entries) });
+        }
+
+        if (mode === 'import_csv') {
+          const csvText = String(req.body?.csv || '').trim();
+          if (!csvText) return res.status(400).json({ error: 'Conteúdo CSV vazio.' });
+          const lines = csvText.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+          let imported = 0;
+          let skipped = 0;
+          for (let i = 0; i < lines.length && imported < 500; i++) {
+            const line = lines[i];
+            if (i === 0 && /data|date|descri|valor|amount/i.test(line)) continue;
+            const sep = line.includes(';') ? ';' : ',';
+            const cols = line.split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
+            if (cols.length < 3) { skipped++; continue; }
+            // Aceita: [data, tipo, categoria, descricao, valor] OU [descricao, valor, tipo]
+            let entryDate: string | null = null;
+            let rawType = 'expense';
+            let cat = 'importado';
+            let desc = '';
+            let rawAmt = '';
+            if (cols.length >= 5) {
+              entryDate = /^\d{4}-\d{2}-\d{2}$/.test(cols[0]) ? cols[0] : null;
+              rawType = cols[1];
+              cat = cols[2] || 'importado';
+              desc = cols[3];
+              rawAmt = cols[4];
+            } else if (cols.length === 4) {
+              entryDate = /^\d{4}-\d{2}-\d{2}$/.test(cols[0]) ? cols[0] : null;
+              cat = cols[1] || 'importado';
+              desc = cols[2];
+              rawAmt = cols[3];
+            } else {
+              desc = cols[0];
+              rawAmt = cols[1];
+              rawType = cols[2] || 'expense';
+            }
+            const cleanNumStr = rawAmt.replace(/[R$\s]/g, '').replace(/\.(?=\d{3}(?:[,.]|$))/g, '').replace(',', '.');
+            const parsedVal = Number(cleanNumStr);
+            if (!desc || !Number.isFinite(parsedVal) || parsedVal === 0) { skipped++; continue; }
+            const normType = /in|entr|receit|\+/i.test(rawType) || (!/exp|sai|desp|-/i.test(rawType) && parsedVal > 0 && cols.length === 4)
+              ? 'income'
+              : 'expense';
+            try {
+              nexus.addFinanceEntry({
+                project_id: projectId,
+                type: normType,
+                category: cat,
+                description: desc,
+                amount: Math.abs(parsedVal),
+                entry_date: entryDate
+              });
+              imported++;
+            } catch {
+              skipped++;
+            }
+          }
+          const entries = nexus.getFinanceEntries(500, projectId);
+          return res.status(200).json({
+            success: true,
+            projectId,
+            imported,
+            skipped,
+            entries,
+            summary: summarize(entries),
+            message: `${imported} lançamento(s) importados${skipped ? ` (${skipped} ignorados)` : ''}.`
+          });
+        }
+
+        if (mode === 'ai_cfo') {
+          const entries = nexus.getFinanceEntries(120, projectId);
+          const sum = summarize(entries);
+          const byCat: Record<string, { income: number; expense: number }> = {};
+          for (const e of entries) {
+            const k = e.category || 'geral';
+            byCat[k] ||= { income: 0, expense: 0 };
+            if (e.type === 'income') byCat[k].income += Number(e.amount || 0);
+            else byCat[k].expense += Number(e.amount || 0);
+          }
+          const { OmniRouter } = await getRouterModule();
+          const router = new OmniRouter({ activeProject: projectId });
+          const prompt = `Você é o CFO enxuto do V0id OS. Analise os números reais do projeto "${projectId}" e entregue um relatório direto em Markdown (saúde do caixa, principais centros de custo, margem, alertas e 3 ações concretas):\n\n` +
+            `Resumo: Entradas R$ ${sum.income.toFixed(2)} | Saídas R$ ${sum.expense.toFixed(2)} | Saldo R$ ${sum.balance.toFixed(2)} | Total lançamentos: ${entries.length}\n` +
+            `Por categoria: ${JSON.stringify(byCat)}\n` +
+            `Últimos 15 lançamentos:\n${entries.slice(0, 15).map((e: any) => `- ${e.entry_date} | ${e.type} | ${e.category} | ${e.description} | R$ ${Number(e.amount).toFixed(2)}`).join('\n')}`;
+          const r = await router.route(prompt, { fastResponse: true });
+          return res.status(200).json({ success: true, analysis: r.text, provider: r.providerUsed });
+        }
+
         const { type, category, description, amount, entry_date } = req.body || {};
         if (!type || !description || !amount) {
           return res.status(400).json({ error: 'type, description e amount são obrigatórios' });
         }
         const entry = nexus.addFinanceEntry({ project_id: projectId, type, category, description, amount, entry_date });
-        const entries = nexus.getFinanceEntries(200, projectId);
+        const entries = nexus.getFinanceEntries(500, projectId);
         return res.status(201).json({ success: true, projectId, entry, entries, summary: summarize(entries) });
       }
       if (req.method === 'DELETE') {
         const id = req.query.id || req.body?.id;
         if (!id) return res.status(400).json({ error: 'id obrigatório' });
         nexus.deleteFinanceEntry(id);
-        const entries = nexus.getFinanceEntries(200, projectId);
+        const entries = nexus.getFinanceEntries(500, projectId);
         return res.status(200).json({ success: true, projectId, entries, summary: summarize(entries) });
       }
     }
 
+    if (action === 'pncp_saved') {
+      if (req.method === 'GET') {
+        const items = nexus.getResearchItemsByTag('pncp', 50).map((r: any) => {
+          try { return { ...JSON.parse(r.summary || '{}'), savedId: r.id }; }
+          catch { return { id: r.id, savedId: r.id, orgao: r.title, uf: '', objeto: r.summary, valorEstimado: 0, dataPublicacao: r.created_at, link: r.url }; }
+        });
+        return res.status(200).json({ success: true, items });
+      }
+      if (req.method === 'POST') {
+        const { edital, projectId = 'global' } = req.body || {};
+        if (!edital || !edital.id) return res.status(400).json({ error: 'edital obrigatório' });
+        const savedId = `pncp_${String(edital.id).replace(/[^a-zA-Z0-9_-]+/g, '_')}`;
+        nexus.upsertResearchItem({
+          id: savedId,
+          project_id: String(projectId).toLowerCase(),
+          source: `PNCP (${edital.uf || 'BR'})`,
+          title: edital.orgao || 'Edital PNCP',
+          summary: JSON.stringify(edital),
+          url: edital.link || 'https://pncp.gov.br/app/editais',
+          tags: `pncp,${edital.uf || 'BR'}`
+        });
+        return res.status(200).json({ success: true, savedId });
+      }
+      if (req.method === 'DELETE') {
+        const id = String(req.query.id || req.body?.id || '');
+        if (!id) return res.status(400).json({ error: 'id obrigatório' });
+        nexus.deleteResearchItem(id);
+        return res.status(200).json({ success: true, deleted: id });
+      }
+    }
+
     if (req.method === 'POST' && action === 'pncp_scan') {
-      const { keyword = 'software', uf = '' } = req.body || {};
+      const { keyword = 'software', uf = '', modalidade = '6', pagina = 1 } = req.body || {};
+      const modCode = ['4', '6', '8'].includes(String(modalidade)) ? String(modalidade) : '6';
+      const pageNum = Math.max(1, Math.min(20, Number(pagina) || 1));
       const today = new Date();
       const start = new Date(today.getTime() - 14 * 86400000);
       const fmt = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, '');
-      const url = `https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao?dataInicial=${fmt(start)}&dataFinal=${fmt(today)}&codigoModalidadeContratacao=6&pagina=1&tamanhoPagina=20${uf ? `&uf=${encodeURIComponent(uf)}` : ''}`;
+      const url = `https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao?dataInicial=${fmt(start)}&dataFinal=${fmt(today)}&codigoModalidadeContratacao=${modCode}&pagina=${pageNum}&tamanhoPagina=25${uf ? `&uf=${encodeURIComponent(uf)}` : ''}`;
 
       try {
         const resp = await fetch(url, {
@@ -350,18 +480,186 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ success: true, analysis: r.text, provider: r.providerUsed });
     }
 
-    // 7. MARKETING AGENCY REAL (Posts persistidos + geração via LLM lendo o projeto real)
+    // 7. MARKETING AGENCY REAL (Posts persistidos + README no disco + publicação GitHub/Instagram/Webhook)
     if (action === 'marketing') {
       const proj = String(req.query.projectId || req.body?.projectId || 'v0id');
+      const detectGitHubRepo = async (projectKey: string) => {
+        try {
+          const dir = await resolveProjectDir(projectKey);
+          if (!dir || !fs.existsSync(dir)) return '';
+          ensureGitInPath();
+          const remote = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: dir, encoding: 'utf8', timeout: 4000, windowsHide: true }).trim();
+          const m = remote.match(/github\.com[:/]([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/i);
+          return m ? m[1] : '';
+        } catch {
+          return '';
+        }
+      };
+
       if (req.method === 'GET') {
-        return res.status(200).json({ success: true, posts: nexus.getMarketingPosts(proj, 50) });
+        const detectedRepo = await detectGitHubRepo(proj);
+        return res.status(200).json({ success: true, posts: nexus.getMarketingPosts(proj, 80), detectedRepo });
       }
       if (req.method === 'POST') {
-        const { mode = 'save_post', channel = 'github', title, content, postId, status } = req.body || {};
+        const { mode = 'save_post', channel = 'github', title, content, postId, status, brief = '', repoSlug = '', tagName = '', imageUrl = '', webhookUrl = '' } = req.body || {};
+
         if (mode === 'update_status' && postId) {
           const updated = nexus.updateMarketingPostStatus(postId, status || 'ready');
-          return res.status(200).json({ success: true, post: updated, posts: nexus.getMarketingPosts(proj, 50) });
+          return res.status(200).json({ success: true, post: updated, posts: nexus.getMarketingPosts(proj, 80) });
         }
+
+        if (mode === 'edit_post' && postId) {
+          const updated = nexus.updateMarketingPost(postId, { channel, title, content, status });
+          return res.status(200).json({ success: true, post: updated, posts: nexus.getMarketingPosts(proj, 80) });
+        }
+
+        // Grava README.md direto no projeto com snapshot de rollback e Security Guard
+        if (mode === 'save_readme') {
+          const md = String(content || '').trim();
+          if (!md) return res.status(400).json({ error: 'Conteúdo do README vazio.' });
+          const projDir = await resolveProjectDir(proj);
+          if (!projDir || !fs.existsSync(projDir)) {
+            return res.status(400).json({ error: `Projeto "${proj}" não possui pasta local vinculada para gravar README.md.` });
+          }
+          const readmePath = path.join(projDir, 'README.md');
+          const access = checkFileAccess(readmePath, 'write');
+          if (!access.allowed) {
+            return res.status(403).json({ error: `Escrita bloqueada: ${access.reason}` });
+          }
+          const snapId = createSnapshot(readmePath);
+          fs.writeFileSync(readmePath, md + '\n', 'utf8');
+          return res.status(200).json({
+            success: true,
+            readmePath,
+            snapshotId: snapId,
+            message: `README.md gravado em ${readmePath} (snapshot ${snapId} criado para rollback).`
+          });
+        }
+
+        // Publica Release real no GitHub API usando GITHUB_TOKEN
+        if (mode === 'publish_github_release') {
+          const token = process.env.GITHUB_TOKEN || '';
+          if (!token) {
+            return res.status(400).json({ error: 'Configure GITHUB_TOKEN nas credenciais acima antes de publicar uma Release.' });
+          }
+          const targetRepo = String(repoSlug || (await detectGitHubRepo(proj)) || '').trim();
+          if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(targetRepo)) {
+            return res.status(400).json({ error: 'Informe o repositório no formato owner/repo (ex: usuario/meu-app).' });
+          }
+          const tag = String(tagName || `v${new Date().toISOString().slice(0, 10).replace(/-/g, '.')}`).trim();
+          const ghResp = await fetch(`https://api.github.com/repos/${targetRepo}/releases`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              'Accept': 'application/vnd.github+json',
+              'Content-Type': 'application/json',
+              'User-Agent': 'V0idOS-Marketing/1.0'
+            },
+            body: JSON.stringify({
+              tag_name: tag,
+              name: title || tag,
+              body: content || '',
+              draft: false,
+              prerelease: false
+            }),
+            signal: AbortSignal.timeout(15000)
+          });
+          const ghJson = await ghResp.json().catch(() => ({})) as any;
+          if (!ghResp.ok) {
+            return res.status(ghResp.status).json({ error: `GitHub API (${ghResp.status}): ${ghJson.message || 'Falha ao criar Release.'}` });
+          }
+          if (postId) nexus.updateMarketingPostStatus(postId, 'published');
+          nexus.logSecurityEvent({ projectId: proj, severity: 'info', category: 'MARKETING_PUBLISH', detail: `GitHub Release ${tag} publicada em ${targetRepo}`, actionTaken: 'published' });
+          return res.status(200).json({
+            success: true,
+            url: ghJson.html_url,
+            posts: nexus.getMarketingPosts(proj, 80),
+            message: `Release "${tag}" publicada no GitHub (${ghJson.html_url})!`
+          });
+        }
+
+        // Publica post real na Instagram Graph API v21.0 (requer imageUrl pública HTTPS + IG account/token)
+        if (mode === 'publish_instagram') {
+          const igId = process.env.INSTAGRAM_ACCOUNT_ID || '';
+          const igToken = process.env.INSTAGRAM_ACCESS_TOKEN || '';
+          if (!igId || !igToken) {
+            return res.status(400).json({ error: 'Configure INSTAGRAM_ACCOUNT_ID e INSTAGRAM_ACCESS_TOKEN antes de publicar no Instagram.' });
+          }
+          const cleanImg = String(imageUrl || '').trim();
+          if (!/^https:\/\//i.test(cleanImg)) {
+            return res.status(400).json({ error: 'A Instagram Graph API exige uma URL HTTPS pública de imagem (imageUrl) para publicar.' });
+          }
+          const urlCheck = validateOutboundUrl(cleanImg);
+          if (!urlCheck.allowed) {
+            return res.status(403).json({ error: `URL de imagem bloqueada: ${urlCheck.reason}` });
+          }
+          const createRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igId)}/media`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image_url: cleanImg, caption: `${title ? title + '\n\n' : ''}${content || ''}`.slice(0, 2200), access_token: igToken }),
+            signal: AbortSignal.timeout(20000)
+          });
+          const createJson = await createRes.json().catch(() => ({})) as any;
+          if (!createRes.ok || !createJson.id) {
+            return res.status(400).json({ error: `Instagram API (container): ${createJson.error?.message || `HTTP ${createRes.status}`}` });
+          }
+          const pubRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igId)}/media_publish`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ creation_id: createJson.id, access_token: igToken }),
+            signal: AbortSignal.timeout(20000)
+          });
+          const pubJson = await pubRes.json().catch(() => ({})) as any;
+          if (!pubRes.ok || !pubJson.id) {
+            return res.status(400).json({ error: `Instagram API (publish): ${pubJson.error?.message || `HTTP ${pubRes.status}`}` });
+          }
+          if (postId) nexus.updateMarketingPostStatus(postId, 'published');
+          nexus.logSecurityEvent({ projectId: proj, severity: 'info', category: 'MARKETING_PUBLISH', detail: `Post publicado no Instagram (media_id=${pubJson.id})`, actionTaken: 'published' });
+          return res.status(200).json({
+            success: true,
+            mediaId: pubJson.id,
+            posts: nexus.getMarketingPosts(proj, 80),
+            message: `Post publicado no Instagram com sucesso (ID ${pubJson.id})!`
+          });
+        }
+
+        // Publica em Webhook real (Discord, Slack, n8n, Make) com proteção SSRF
+        if (mode === 'publish_webhook') {
+          const targetUrl = String(webhookUrl || process.env.MARKETING_WEBHOOK_URL || '').trim();
+          if (!targetUrl) {
+            return res.status(400).json({ error: 'Configure MARKETING_WEBHOOK_URL (Discord/Slack/n8n/Make) ou informe a URL do webhook.' });
+          }
+          const urlCheck = validateOutboundUrl(targetUrl);
+          if (!urlCheck.allowed) {
+            return res.status(403).json({ error: `Webhook bloqueado pelo SSRF Guard: ${urlCheck.reason}` });
+          }
+          const formatted = `**${title || `Atualização ${proj}`}** (${channel})\n\n${content || ''}`.slice(0, 1950);
+          const whResp = await fetch(targetUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'User-Agent': 'V0idOS-Marketing/1.0' },
+            body: JSON.stringify({
+              content: formatted, // Discord
+              text: formatted,    // Slack
+              title: title || '',
+              body: content || '',
+              channel,
+              projectId: proj
+            }),
+            signal: AbortSignal.timeout(12000)
+          });
+          if (!whResp.ok) {
+            const errTxt = (await whResp.text().catch(() => '')).slice(0, 200);
+            return res.status(400).json({ error: `Webhook respondeu HTTP ${whResp.status}: ${errTxt}` });
+          }
+          if (postId) nexus.updateMarketingPostStatus(postId, 'published');
+          nexus.logSecurityEvent({ projectId: proj, severity: 'info', category: 'MARKETING_PUBLISH', detail: `Post enviado para webhook (${new URL(targetUrl).hostname})`, actionTaken: 'published' });
+          return res.status(200).json({
+            success: true,
+            posts: nexus.getMarketingPosts(proj, 80),
+            message: 'Post publicado no Webhook com sucesso!'
+          });
+        }
+
         if (mode === 'generate_readme' || mode === 'generate_post') {
           const projDir = await resolveProjectDir(proj);
           let context = `Projeto ID: ${proj}`;
@@ -375,11 +673,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
               }
             }
           }
+          const briefLine = String(brief || '').trim() ? `\nFoco / Briefing do usuário: ${String(brief).trim()}\n` : '';
           const { OmniRouter } = await getRouterModule();
           const router = new OmniRouter({ activeProject: proj });
           const prompt = mode === 'generate_readme'
-            ? `Gere um README.md profissional, honesto e bem formatado em Markdown (com badges Shields.io, resumo, arquitetura e como executar) baseado APENAS nos arquivos reais abaixo:\n\n${context}`
-            : `Crie um post curto e autêntico para ${channel} divulgando o projeto abaixo (com base apenas nos fatos reais dos arquivos):\n\n${context}`;
+            ? `Gere um README.md profissional, honesto e bem formatado em Markdown (com badges Shields.io, resumo, arquitetura e como executar) baseado APENAS nos arquivos reais abaixo:${briefLine}\n${context}`
+            : `Crie um post curto, envolvente e autêntico para ${channel} divulgando o projeto abaixo (com base apenas nos fatos reais dos arquivos):${briefLine}\n${context}`;
           const r = await router.route(prompt, { fastResponse: true });
           const generatedText = r.text || '';
           let savedPost = null;
@@ -387,7 +686,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             savedPost = nexus.addMarketingPost({
               project_id: proj,
               channel,
-              title: title || `Post ${channel} — ${proj}`,
+              title: title || (brief ? `${brief.slice(0, 48)} (${channel})` : `Post ${channel} — ${proj}`),
               content: generatedText,
               status: 'draft'
             });
@@ -397,18 +696,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             markdown: generatedText,
             post: savedPost,
             provider: r.providerUsed,
-            posts: nexus.getMarketingPosts(proj, 50)
+            posts: nexus.getMarketingPosts(proj, 80)
           });
         }
         if (!title || !content) return res.status(400).json({ error: 'title e content obrigatórios' });
         const post = nexus.addMarketingPost({ project_id: proj, channel, title, content, status: status || 'draft' });
-        return res.status(201).json({ success: true, post, posts: nexus.getMarketingPosts(proj, 50) });
+        return res.status(201).json({ success: true, post, posts: nexus.getMarketingPosts(proj, 80) });
       }
       if (req.method === 'DELETE') {
         const id = req.query.id || req.body?.id;
         if (!id) return res.status(400).json({ error: 'id obrigatório' });
         nexus.deleteMarketingPost(id);
-        return res.status(200).json({ success: true, posts: nexus.getMarketingPosts(proj, 50) });
+        return res.status(200).json({ success: true, posts: nexus.getMarketingPosts(proj, 80) });
       }
     }
 

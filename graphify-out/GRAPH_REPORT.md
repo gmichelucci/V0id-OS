@@ -1,23 +1,23 @@
-# Graph Report - V0id  (2026-12-21)
+# Graph Report - V0id  (2026-12-22)
 
 ## Corpus Check
-- 94 files · ~210,409 words
+- 94 files · ~215,307 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 21 file(s) not represented in the graph (top: .bat 6, (none) 4, .ico 3)
 
 ## Summary
-- 823 nodes · 1619 edges · 47 communities (31 shown, 16 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 14 edges (avg confidence: 0.85)
+- 827 nodes · 1624 edges · 42 communities (28 shown, 14 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 15 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `42271ce2`
+- Built from commit: `2513f9d8`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - CodeGameStudioView.tsx
-- GlobalChatView.tsx
+- ProjectFileTree.tsx
 - NexusDB
 - index.js
 - package.json
@@ -41,22 +41,18 @@
 - mcp_client.js
 - tools.js
 - v0id_daily_routine.mjs
-- PluginsMcpAuditView.tsx
+- react
 - StudioView.tsx
 - GameStudioEngineView.tsx
 - v0id_self_healing_suite.mjs
-- AutomationsView.tsx
+- GlobalChatView.tsx
 - middleware.ts
-- agent.test.js
-- V0idWSServer
-- V0idAgent
-- generate_multi_res_icon.mjs
+- setup.js
 - GoogleFlowBridge
-- flow_client.js
 - setup_flow.js
 
 ## God Nodes (most connected - your core abstractions)
-1. `NexusDB` - 67 edges
+1. `NexusDB` - 69 edges
 2. `react` - 27 edges
 3. `🌑 V0ID OS — LOG DE EVOLUÇÃO AUTÔNOMA E AUTO-CURA` - 26 edges
 4. `getNexus()` - 23 edges
@@ -82,19 +78,19 @@
 ## Import Cycles
 - None detected.
 
-## Communities (47 total, 16 thin omitted)
+## Communities (42 total, 14 thin omitted)
 
 ### Community 0 - "CodeGameStudioView.tsx"
 Cohesion: 0.24
 Nodes (9): IntegratedTerminalDrawer(), IntegratedTerminalDrawerProps, buildFileTree(), CodeGameStudioView(), ProjectFile, TreeNode, SnapshotItem, VisualDiffModal() (+1 more)
 
-### Community 1 - "GlobalChatView.tsx"
-Cohesion: 0.14
-Nodes (16): buildTree(), formatSize(), PreviewState, ProjectFileTree(), ProjectFileTreeProps, RepoFileItem, TreeNode, AttachedFile (+8 more)
+### Community 1 - "ProjectFileTree.tsx"
+Cohesion: 0.32
+Nodes (7): buildTree(), formatSize(), PreviewState, ProjectFileTree(), ProjectFileTreeProps, RepoFileItem, TreeNode
 
 ### Community 3 - "index.js"
-Cohesion: 0.06
-Nodes (47): CANONICAL_ENV_PATH, __dirname, loadEnv(), mergeEnvContent(), parseEnvContent(), reloadEnv(), __dirname, Gatekeeper (+39 more)
+Cohesion: 0.08
+Nodes (35): CANONICAL_ENV_PATH, __dirname, loadEnv(), mergeEnvContent(), parseEnvContent(), reloadEnv(), __dirname, Gatekeeper (+27 more)
 
 ### Community 4 - "package.json"
 Cohesion: 0.10
@@ -125,8 +121,8 @@ Cohesion: 0.40
 Nodes (4): 1. OBJETIVOS CENTRAIS (GOALS), 2. REGRAS FINANCEIRAS & OPERACIONAIS, 3. PADRÕES APRENDIDOS [APPROVED_GOLD], 🌑 V0ID OS — SOUL (Identidade, Regras & Memória Evolutiva)
 
 ### Community 11 - "MarkdownRenderer"
-Cohesion: 0.18
-Nodes (14): isTableSeparator(), MarkdownRenderer(), MarkdownRendererProps, parseTableRow(), renderInline(), sanitizeHref(), ExecutiveStudioView(), FinanceEntry (+6 more)
+Cohesion: 0.16
+Nodes (16): isTableSeparator(), MarkdownRenderer(), MarkdownRendererProps, parseTableRow(), renderInline(), sanitizeHref(), ExecutiveStudioView(), FinanceEntry (+8 more)
 
 ### Community 14 - "compilerOptions"
 Cohesion: 0.12
@@ -145,8 +141,8 @@ Cohesion: 0.08
 Nodes (24): 🔒 Arquitetura de Privacidade & Zero-Leak, 🎨 Catálogo dos 14 Estúdios de Produção, 🛠️ Comandos de Desenvolvimento & Testes, 🔑 Configuração de Modelos e Chaves (OmniRoute), 🛠️ Developer Commands & Test Suites, 🌟 Key Features & Architectural Highlights, 📄 License, 🔑 OmniRoute Model Routing & Free Tiers (+16 more)
 
 ### Community 19 - "v0id_token_budget_loop.mjs"
-Cohesion: 0.15
-Nodes (19): runSelfHealing(), captureAllScenes(), OUTPUT_DIR, SCENES, EdgeCDPClient, REPORT_FILE, runInteractiveTest(), appendLog() (+11 more)
+Cohesion: 0.09
+Nodes (27): allBuffers, dirEntries, header, htmlFile, multiIco, pngEntries, sizes, TEMP_DIR (+19 more)
 
 ### Community 24 - "GameStudioEngineView.tsx"
 Cohesion: 0.15
@@ -157,20 +153,20 @@ Cohesion: 0.09
 Nodes (19): BLOCKED_META_HOSTS, callMcpTool(), connectMcpServer(), disconnectMcpServer(), FORBIDDEN_MCP_BINS, getActiveMcpToolRuntime(), getMcpStatuses(), HttpMcpConnection (+11 more)
 
 ### Community 26 - "tools.js"
-Cohesion: 0.15
-Nodes (12): BROWSER_PATHS, createSnapshot(), execFileAsync, getActiveProjectRoot(), listSnapshots(), recordSnapshotAfter(), resolveV0idPath(), rollbackSnapshot() (+4 more)
+Cohesion: 0.05
+Nodes (33): __dirname, EDGE_PATHS, flowBridge, PROFILE_DIR, ROOT_DIR, maskEnvContent(), snapDir, snapsBefore (+25 more)
 
 ### Community 27 - "v0id_daily_routine.mjs"
 Cohesion: 0.05
-Nodes (64): analyzeCommand(), APPROVAL_COMMAND_RULES, BLOCKED_COMMAND_RULES, BLOCKED_READ_PATTERNS, BLOCKED_WRITE_PATTERNS, checkFileAccess(), computeAuditHash(), decodeEncodedPowerShell() (+56 more)
+Nodes (66): analyzeCommand(), APPROVAL_COMMAND_RULES, BLOCKED_COMMAND_RULES, BLOCKED_READ_PATTERNS, BLOCKED_WRITE_PATTERNS, checkFileAccess(), computeAuditHash(), decodeEncodedPowerShell() (+58 more)
 
-### Community 28 - "PluginsMcpAuditView.tsx"
-Cohesion: 0.27
-Nodes (8): buildDefaultArgsTemplate(), McpPreset, McpRuntimeState, McpToolSchema, PersistedPlugin, PluginsMcpAuditView(), PluginsRulesView(), RULE_DEFS
+### Community 28 - "react"
+Cohesion: 0.19
+Nodes (7): react, V0idLogoBlackHoleBackdrop(), ErrorProps, AppItem, APPS, LauncherPage(), ProjectItem
 
 ### Community 29 - "StudioView.tsx"
-Cohesion: 0.16
-Nodes (18): BlackHoleIcon(), AutoForgeView(), ToolItem, AutomationsView(), CoreSoulView(), GlobalChatView(), RepositoryView(), Finding (+10 more)
+Cohesion: 0.14
+Nodes (17): AutoForgeView(), ToolItem, buildDefaultArgsTemplate(), McpPreset, McpRuntimeState, McpToolSchema, PersistedPlugin, PluginsMcpAuditView() (+9 more)
 
 ### Community 30 - "GameStudioEngineView.tsx"
 Cohesion: 0.22
@@ -180,29 +176,17 @@ Nodes (9): ConsistencyProfile, GeneratedItem, OmniMediaStudioView(), TimelineSce
 Cohesion: 0.60
 Nodes (4): logFail(), logPass(), results, runSuite()
 
-### Community 33 - "AutomationsView.tsx"
-Cohesion: 0.12
-Nodes (12): react, BlackHoleIconProps, CheckpointItem, DailyConfig, DailyRunItem, PersistedFlow, ProposalItem, WindowsTaskStatus (+4 more)
+### Community 33 - "GlobalChatView.tsx"
+Cohesion: 0.11
+Nodes (23): BlackHoleIcon(), BlackHoleIconProps, AutomationsView(), CheckpointItem, DailyConfig, DailyRunItem, PersistedFlow, ProposalItem (+15 more)
 
 ### Community 35 - "middleware.ts"
 Cohesion: 0.38
 Nodes (6): applySecurityHeaders(), checkRateLimit(), config, HEAVY_API_PREFIXES, middleware(), MUTATING_METHODS
 
-### Community 38 - "agent.test.js"
-Cohesion: 0.22
-Nodes (7): snapDir, snapsBefore, testNexus, tmpRoot, compressOutput(), DANGEROUS_CMD, pruneOldScreenshots()
-
-### Community 39 - "V0idWSServer"
-Cohesion: 0.28
-Nodes (3): safeEqual(), V0idWSServer, ws
-
-### Community 41 - "generate_multi_res_icon.mjs"
-Cohesion: 0.22
-Nodes (8): allBuffers, dirEntries, header, htmlFile, multiIco, pngEntries, sizes, TEMP_DIR
-
-### Community 45 - "flow_client.js"
-Cohesion: 0.33
-Nodes (5): __dirname, EDGE_PATHS, flowBridge, PROFILE_DIR, ROOT_DIR
+### Community 37 - "setup.js"
+Cohesion: 0.29
+Nodes (6): __dirname, envExamplePath, envPath, generatedDir, [major, minor], UI_DIR
 
 ### Community 46 - "setup_flow.js"
 Cohesion: 0.33
@@ -210,23 +194,23 @@ Nodes (5): child, __dirname, EDGE_PATH, EDGE_PATHS, PROFILE_DIR
 
 ## Knowledge Gaps
 - **11 isolated node(s):** `speed`, `@remotion/cli`, `react-dom`, `remotion`, `@types/node` (+6 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 418 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **16 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 421 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **14 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `next` connect `v0idServer.ts` to `AutomationsView.tsx`, `middleware.ts`, `_app.tsx`, `ui-launcher/package.json`, `GameStudioEngineView.tsx`?**
-  _High betweenness centrality (0.270) - this node is a cross-community bridge._
+- **Why does `next` connect `v0idServer.ts` to `GameStudioEngineView.tsx`, `ui-launcher/package.json`, `middleware.ts`, `react`?**
+  _High betweenness centrality (0.272) - this node is a cross-community bridge._
 - **What connects `speed`, `@remotion/cli`, `react-dom` to the rest of the system?**
   _11 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `GlobalChatView.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.1437908496732026 - nodes in this community are weakly interconnected._
-- **Why does `NexusDB` connect `NexusDB` to `.getProject`, `.clearHibernation`, `index.js`, `.constructor`, `agent.test.js`, `.getDailyConfig`, `.getProposal`, `tools.js`, `v0id_daily_routine.mjs`?**
-  _High betweenness centrality (0.120) - this node is a cross-community bridge._
 - **Should `NexusDB` be split into smaller, more focused modules?**
-  _Cohesion score 0.0425531914893617 - nodes in this community are weakly interconnected._
-- **Why does `react` connect `AutomationsView.tsx` to `CodeGameStudioView.tsx`, `GlobalChatView.tsx`, `ui-launcher/package.json`, `MarkdownRenderer`, `GameStudioEngineView.tsx`, `PluginsMcpAuditView.tsx`, `StudioView.tsx`, `GameStudioEngineView.tsx`?**
-  _High betweenness centrality (0.106) - this node is a cross-community bridge._
+  _Cohesion score 0.04 - nodes in this community are weakly interconnected._
+- **Why does `NexusDB` connect `NexusDB` to `.getProject`, `.clearHibernation`, `.constructor`, `.getDailyConfig`, `.getProposal`, `tools.js`, `v0id_daily_routine.mjs`?**
+  _High betweenness centrality (0.123) - this node is a cross-community bridge._
 - **Should `index.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.05621621621621622 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.07832080200501253 - nodes in this community are weakly interconnected._
+- **Why does `react` connect `react` to `CodeGameStudioView.tsx`, `GlobalChatView.tsx`, `ProjectFileTree.tsx`, `ui-launcher/package.json`, `MarkdownRenderer`, `GameStudioEngineView.tsx`, `StudioView.tsx`, `GameStudioEngineView.tsx`?**
+  _High betweenness centrality (0.108) - this node is a cross-community bridge._
+- **Should `package.json` be split into smaller, more focused modules?**
+  _Cohesion score 0.1 - nodes in this community are weakly interconnected._

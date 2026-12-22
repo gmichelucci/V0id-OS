@@ -46,13 +46,19 @@ try {
   db.recordCronFlowRun(flow.id, 'ok', 'hi');
   db.upsertPlugin({ id: 'p1', name: 'Plugin 1' });
   assert.strictEqual(db.getPlugins().length, 1);
-  db.addFinanceEntry({ project_id: 'demo_proj', type: 'income', description: 'Venda Demo', amount: 120.5 });
+  const fin1 = db.addFinanceEntry({ project_id: 'demo_proj', type: 'income', description: 'Venda Demo', amount: 120.5, entry_date: '2026-12-01' });
   db.addFinanceEntry({ project_id: 'other_proj', type: 'expense', description: 'Servidor Outro', amount: 50 });
   assert.strictEqual(db.getFinanceEntries(5, 'demo_proj').length, 1, 'Finances must filter by project_id');
   assert.strictEqual(db.getFinanceEntries(5, 'demo_proj')[0].amount, 120.5);
+  const fin1Updated = db.updateFinanceEntry(fin1.id, { amount: 250.75, category: 'saas', description: 'Venda Demo Atualizada' });
+  assert.strictEqual(fin1Updated.amount, 250.75);
+  assert.strictEqual(fin1Updated.category, 'saas');
   assert.strictEqual(db.getFinanceEntries(5, 'global').length, 2, 'Global finances must show consolidated view');
-  db.addMarketingPost({ project_id: 'demo_proj', channel: 'github', title: 'Release', content: 'v1' });
+  const mkt1 = db.addMarketingPost({ project_id: 'demo_proj', channel: 'github', title: 'Release', content: 'v1' });
   assert.strictEqual(db.getMarketingPosts('demo_proj', 5).length, 1);
+  const mktUpdated = db.updateMarketingPost(mkt1.id, { title: 'Release v1.1', status: 'published' });
+  assert.strictEqual(mktUpdated.title, 'Release v1.1');
+  assert.strictEqual(mktUpdated.status, 'published');
 
   // 5. deleteProject cleans orphan sessions and messages
   db.deleteProject('demo_proj');

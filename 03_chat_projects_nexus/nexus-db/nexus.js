@@ -674,14 +674,31 @@ export class NexusDB {
   addFinanceEntry({ project_id = 'global', type, category = 'geral', description, amount, entry_date = null }) {
     const num = Number(amount);
     if (!Number.isFinite(num) || num <= 0) throw new Error('Valor inválido');
+    const normType = type === 'expense' ? 'expense' : 'income';
     const normProj = String(project_id || 'global').toLowerCase().trim() || 'global';
     const stmt = entry_date
       ? this.db.prepare('INSERT INTO finance_entries (project_id, type, category, description, amount, entry_date) VALUES (?, ?, ?, ?, ?, ?)')
       : this.db.prepare('INSERT INTO finance_entries (project_id, type, category, description, amount) VALUES (?, ?, ?, ?, ?)');
     const info = entry_date
-      ? stmt.run(normProj, type, category, description, num, entry_date)
-      : stmt.run(normProj, type, category, description, num);
+      ? stmt.run(normProj, normType, String(category || 'geral').slice(0, 60), String(description).slice(0, 300), num, entry_date)
+      : stmt.run(normProj, normType, String(category || 'geral').slice(0, 60), String(description).slice(0, 300), num);
     return this.db.prepare('SELECT * FROM finance_entries WHERE id = ?').get(info.lastInsertRowid);
+  }
+
+  updateFinanceEntry(id, { type, category, description, amount, entry_date } = {}) {
+    const existing = this.db.prepare('SELECT * FROM finance_entries WHERE id = ?').get(Number(id));
+    if (!existing) return null;
+    const nextType = type === 'income' || type === 'expense' ? type : existing.type;
+    const nextAmount = amount !== undefined ? Number(amount) : Number(existing.amount);
+    if (!Number.isFinite(nextAmount) || nextAmount <= 0) throw new Error('Valor inválido');
+    const nextCat = category !== undefined ? String(category || 'geral').slice(0, 60) : existing.category;
+    const nextDesc = description !== undefined ? String(description).slice(0, 300) : existing.description;
+    const nextDate = entry_date || existing.entry_date;
+    this.db.prepare(`
+      UPDATE finance_entries SET type = ?, category = ?, description = ?, amount = ?, entry_date = ?
+      WHERE id = ?
+    `).run(nextType, nextCat, nextDesc, nextAmount, nextDate, Number(id));
+    return this.db.prepare('SELECT * FROM finance_entries WHERE id = ?').get(Number(id));
   }
 
   deleteFinanceEntry(id) {
@@ -702,6 +719,22 @@ export class NexusDB {
       VALUES (?, ?, ?, ?, ?)
     `).run(project_id, channel, title, content, status);
     return this.db.prepare('SELECT * FROM marketing_posts WHERE id = ?').get(info.lastInsertRowid);
+  }
+
+  updateMarketingPost(id, { channel, title, content, status } = {}) {
+    const existing = this.db.prepare('SELECT * FROM marketing_posts WHERE id = ?').get(Number(id));
+    if (!existing) return null;
+    this.db.prepare(`
+      UPDATE marketing_posts SET channel = ?, title = ?, content = ?, status = ?
+      WHERE id = ?
+    `).run(
+      channel ?? existing.channel,
+      title ?? existing.title,
+      content ?? existing.content,
+      status ?? existing.status,
+      Number(id)
+    );
+    return this.db.prepare('SELECT * FROM marketing_posts WHERE id = ?').get(Number(id));
   }
 
   updateMarketingPostStatus(id, status) {
