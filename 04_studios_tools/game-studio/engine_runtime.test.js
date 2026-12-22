@@ -10,7 +10,9 @@ import {
   findBlenderPath,
   isValidBlenderExecutable,
   validateBpyScript,
-  installGodotBridgePlugin
+  installGodotBridgePlugin,
+  parseTscnScene,
+  scanGameWorkspace
 } from './engine_runtime.js';
 
 console.log('[ENGINE-TEST] Validating Godot 4.3 + Blender + 3D pipeline integration...');
@@ -78,6 +80,30 @@ try {
   const matches = projTxt.match(/addons\/v0id_bridge\/plugin\.cfg/g) || [];
   assert.strictEqual(matches.length, 1, 'v0id_bridge plugin must be registered once in project.godot');
   console.log('  OK Godot addons/v0id_bridge scaffold & idempotency passed');
+
+  // 4.5 Real .tscn scene parser + workspace scanner
+  fs.mkdirSync(path.join(tmpDir, 'scenes'), { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, 'scripts'), { recursive: true });
+  const sampleTscn = `[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://scripts/ship.gd" id="1_abc"]
+[node name="World" type="Node3D"]
+[node name="PlayerShip" type="CharacterBody3D" parent="."]
+position = Vector3(0, 1, 0)
+script = ExtResource("1_abc")
+[node name="Camera3D" type="Camera3D" parent="PlayerShip"]
+`;
+  fs.writeFileSync(path.join(tmpDir, 'scenes', 'space.tscn'), sampleTscn, 'utf8');
+  fs.writeFileSync(path.join(tmpDir, 'scripts', 'ship.gd'), 'extends CharacterBody3D\n', 'utf8');
+  const parsed = parseTscnScene(sampleTscn);
+  assert.strictEqual(parsed.nodes.length, 3, 'Must parse all 3 Godot nodes');
+  assert.strictEqual(parsed.nodes[0].depth, 0);
+  assert.strictEqual(parsed.nodes[1].scriptPath, 'res://scripts/ship.gd');
+  assert.strictEqual(parsed.nodes[2].depth, 2);
+  const ws = scanGameWorkspace(tmpDir);
+  assert.strictEqual(ws.hasProjectGodot, true);
+  assert(ws.scenes.includes('scenes/space.tscn'));
+  assert(ws.scripts.includes('scripts/ship.gd'));
+  console.log('  OK Real Godot .tscn parser & workspace scanner passed');
 
   // Real Blender headless pipeline export -> verify valid GLB binary magic ("glTF")
   const outGlb = path.join(tmpDir, 'smoke_cube.glb');

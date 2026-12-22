@@ -665,3 +665,126 @@ REGRAS OBRIGATÓRIAS:
     try { fs.unlinkSync(tmpScript); } catch {}
   }
 }
+
+// =========================================================================
+// 5. REAL GODOT (.tscn / project.godot) & BLENDER WORKSPACE INSPECTOR
+// =========================================================================
+
+const IGNORED_GAME_DIRS = new Set(['.godot', '.git', 'node_modules', '.import', '__pycache__', '.vscode']);
+
+export function parseTscnScene(content) {
+  const src = String(content || '');
+  const extResources = {};
+  const nodes = [];
+
+  for (const m of src.matchAll(/^\[ext_resource\s+([^\]]+)\]/gm)) {
+    const attrs = m[1];
+    const id = (attrs.match(/id="([^"]+)"/) || attrs.match(/id=(\d+)/))?.[1];
+    const type = attrs.match(/type="([^"]+)"/)?.[1] || '';
+    const resPath = attrs.match(/path="([^"]+)"/)?.[1] || '';
+    if (id) extResources[id] = { id, type, path: resPath };
+  }
+
+  const lines = src.split(/\r?\n/);
+  let currentNode = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) {
+      if (currentNode) {
+        nodes.push(currentNode);
+        currentNode = null;
+      }
+      if (trimmed.startsWith('[node ')) {
+        const name = trimmed.match(/name="([^"]+)"/)?.[1] || 'Node';
+        const type = trimmed.match(/type="([^"]+)"/)?.[1] || (trimmed.includes('instance=') ? 'PackedScene' : 'Node');
+        const parent = trimmed.match(/parent="([^"]+)"/)?.[1] ?? null;
+        const instId = trimmed.match(/instance=ExtResource\(\s*"?([^")\s]+)"?\s*\)/)?.[1];
+        const depth = parent === null ? 0 : parent === '.' ? 1 : parent.split('/').length + 1;
+        currentNode = {
+          name,
+          type,
+          parent,
+          depth,
+          instancePath: instId ? (extResources[instId]?.path || instId) : null,
+          scriptPath: null,
+          transform: null
+        };
+      }
+      continue;
+    }
+
+    if (currentNode) {
+      const scrMatch = trimmed.match(/^script\s*=\s*ExtResource\(\s*"?([^")\s]+)"?\s*\)/);
+      if (scrMatch) {
+        currentNode.scriptPath = extResources[scrMatch[1]]?.path || scrMatch[1];
+      } else if (/^(?:position|transform|global_position)\s*=/.test(trimmed)) {
+        currentNode.transform = trimmed;
+      }
+    }
+  }
+  if (currentNode) nodes.push(currentNode);
+
+  return { extResources: Object.values(extResources), nodes };
+}
+
+export function scanGameWorkspace(engineDir) {
+  const result = {
+    exists: false,
+    hasProjectGodot: false,
+    projectName: '',
+    mainScene: '',
+    scenes: [],
+    scripts: [],
+    models: [],
+    blends: [],
+    shaders: [],
+    configs: []
+  };
+
+  if (!engineDir || !fs.existsSync(engineDir)) return result;
+  result.exists = true;
+
+  const projFile = path.join(engineDir, 'project.godot');
+  if (fs.existsSync(projFile)) {
+    result.hasProjectGodot = true;
+    try {
+      const raw = fs.readFileSync(projFile, 'utf8');
+      result.projectName = raw.match(/config\/name="([^"]+)"/)?.[1] || '';
+      result.mainScene = raw.match(/run\/main_scene="([^"]+)"/)?.[1] || '';
+    } catch {}
+  }
+
+  let count = 0;
+  const MAX_ENTRIES = 600;
+  const walk = (dir, relBase) => {
+    if (count >= MAX_ENTRIES) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (count >= MAX_ENTRIES) break;
+      if (e.isDirectory()) {
+        if (IGNORED_GAME_DIRS.has(e.name) || e.name.startsWith('.')) continue;
+        walk(path.join(dir, e.name), relBase ? `${relBase}/${e.name}` : e.name);
+      } else if (e.isFile()) {
+        const rel = relBase ? `${relBase}/${e.name}` : e.name;
+        const lower = e.name.toLowerCase();
+        if (lower.endsWith('.tscn')) { result.scenes.push(rel); count++; }
+        else if (lower.endsWith('.gd') || lower.endsWith('.cs')) { result.scripts.push(rel); count++; }
+        else if (/\.(glb|gltf|obj|fbx)$/.test(lower)) { result.models.push(rel); count++; }
+        else if (lower.endsWith('.blend')) { result.blends.push(rel); count++; }
+        else if (lower.endsWith('.gdshader') || lower.endsWith('.shader')) { result.shaders.push(rel); count++; }
+        else if (lower === 'project.godot' || lower === 'export_presets.cfg') { result.configs.push(rel); count++; }
+      }
+    }
+  };
+  walk(engineDir, '');
+
+  result.scenes.sort();
+  result.scripts.sort();
+  result.models.sort();
+  result.blends.sort();
+  result.shaders.sort();
+  result.configs.sort();
+  return result;
+}

@@ -1,5 +1,6 @@
 // OmniRoute Real Providers Engine with Native Tool Calling & Parameter Normalization
 import { execFileSync } from 'node:child_process';
+import { createJulesSession, isJulesConfigured } from './jules.js';
 
 export class RateLimitError extends Error {
   constructor(provider, message, retryAfterSec = 65) {
@@ -603,8 +604,23 @@ export function callAgyCli(prompt) {
   }
 }
 
-export async function callJules() {
-  throw new Error('Modo Nuvem (Jules) não está configurado com API externa real. Utilize o modo OmniRoute ou IA Local Offline.');
+export async function callJules(prompt, options = {}) {
+  if (!isJulesConfigured()) {
+    throw new Error('JULES_API_KEY não configurada no .env. Gere em https://jules.google.com/settings ou use o painel ☁️ Jules.');
+  }
+  const session = await createJulesSession({
+    prompt,
+    title: options.title || '',
+    source: options.source || '',
+    branch: options.branch || 'main',
+    requirePlanApproval: options.requirePlanApproval !== false,
+    autoCreatePr: options.autoCreatePr !== false
+  });
+  return {
+    text: `☁️ **Tarefa delegada ao Google Jules**\n- **Sessão:** \`${session.id || session.name}\`\n- **Estado:** \`${session.state || 'QUEUED'}\`\n${session.url ? `- **Link:** ${session.url}` : ''}`,
+    session,
+    toolCalls: []
+  };
 }
 
 const LOCAL_VISION_RE = /llava|vision|[-_]vl\b|minicpm-v|gemma-?3|gemma-?4|pixtral|moondream|bakllava|qwen[\d.]*-vl/i;
@@ -643,7 +659,9 @@ export async function discoverLocalModels(customUrl) {
   };
 
   if (customUrl) addTarget('Local Custom', customUrl, 'auto');
+  if (process.env.OMNIROUTE_URL) addTarget('OmniRoute Proxy (.env)', process.env.OMNIROUTE_URL, 'openai');
   if (process.env.LOCAL_AI_URL) addTarget('Local (.env)', process.env.LOCAL_AI_URL, 'auto');
+  addTarget('OmniRoute Proxy', 'http://127.0.0.1:20128/v1', 'openai');
   addTarget('Ollama', 'http://127.0.0.1:11434/v1', 'ollama');
   addTarget('LM Studio', 'http://127.0.0.1:1234/v1', 'openai');
   addTarget('llama.cpp', 'http://127.0.0.1:8080/v1', 'openai');

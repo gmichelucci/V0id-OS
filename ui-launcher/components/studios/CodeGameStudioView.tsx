@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import MarkdownRenderer from '../MarkdownRenderer';
 import IntegratedTerminalDrawer from '../IntegratedTerminalDrawer';
 import VisualDiffModal from '../VisualDiffModal';
+import JulesDrawer from '../JulesDrawer';
 import { useStudioChat } from '../../lib/useStudioChat';
 
 interface ProjectFile {
@@ -83,6 +84,7 @@ export default function CodeGameStudioView({
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [diffModalOpen, setDiffModalOpen] = useState(false);
+  const [julesOpen, setJulesOpen] = useState(false);
 
   const [inputVal, setInputVal] = useState('');
   const [planMode, setPlanMode] = useState(false);
@@ -514,6 +516,14 @@ export default function CodeGameStudioView({
 
           <button
             type="button"
+            onClick={() => setJulesOpen(true)}
+            className="text-xs px-2.5 py-1.5 rounded-xl bg-indigo-950/60 hover:bg-indigo-900/70 border border-indigo-700/60 text-indigo-200 font-semibold transition cursor-pointer"
+          >
+            ☁️ Jules
+          </button>
+
+          <button
+            type="button"
             onClick={() => setDiffModalOpen(true)}
             disabled={isUnbound}
             className="text-xs px-2.5 py-1.5 rounded-xl bg-[#141422] hover:bg-[#1e1e30] border border-[#26263a] text-gray-300 disabled:opacity-40 transition cursor-pointer"
@@ -850,6 +860,14 @@ export default function CodeGameStudioView({
         projectId={projectSlug}
         projectName={activeProject}
         onRollback={handleRollbackSnapshot}
+      />
+
+      <JulesDrawer
+        open={julesOpen}
+        onClose={() => setJulesOpen(false)}
+        activeProject={activeProject}
+        projectId={projectSlug}
+        initialPrompt={inputVal}
       />
     </div>
   );

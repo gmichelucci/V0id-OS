@@ -98,6 +98,14 @@ export async function getMcpClientModule() {
   return g.__v0idMcpClientModule;
 }
 
+export async function getJulesModule() {
+  if (!g.__v0idJulesModule) {
+    const julesUrl = pathToFileURL(path.join(V0ID_ROOT, '01_core_security', 'omni-router', 'jules.js')).href;
+    g.__v0idJulesModule = await dynamicImport(julesUrl);
+  }
+  return g.__v0idJulesModule;
+}
+
 export async function resolveProjectDir(projectId?: string): Promise<string | null> {
   const cleanId = String(projectId || 'global').toLowerCase().trim();
   if (cleanId === 'global' || cleanId === 'geral') return null;

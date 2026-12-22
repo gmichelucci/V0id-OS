@@ -18,21 +18,21 @@
     "semantic_hash": ""
   },
   "01_core_security/omni-router/omni_router.test.js": {
-    "mtime": 1797787420.6670473,
-    "seen": 1797787491.794308,
-    "ast_hash": "21bd81cd57e4009e5b89114766f2dc4a",
+    "mtime": 1797928543.7370212,
+    "seen": 1797928581.684546,
+    "ast_hash": "cad9aa98db7ee797000e541b0a005d40",
     "semantic_hash": ""
   },
   "01_core_security/omni-router/providers.js": {
-    "mtime": 1797802315.906662,
-    "seen": 1797803260.6243987,
-    "ast_hash": "fa512c6993ba7d042048568b33b5fe35",
+    "mtime": 1797928278.986805,
+    "seen": 1797928581.684546,
+    "ast_hash": "389d0ebcf2aff9297d5882712d61717b",
     "semantic_hash": ""
   },
   "01_core_security/omni-router/router.js": {
-    "mtime": 1797869690.687697,
-    "seen": 1797870378.9318628,
-    "ast_hash": "64b697c6371e9d51292bdf4d12e427d4",
+    "mtime": 1797928294.1698742,
+    "seen": 1797928581.684546,
+    "ast_hash": "8bee9f9299ee4f36de0b06ff1e462686",
     "semantic_hash": ""
   },
   "01_core_security/v0id-cli/agent.js": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "SOUL.md": {
-    "mtime": 1792986580.004944,
-    "seen": 1792987361.1314697,
-    "ast_hash": "dc0e87dfddd90c28ae5ed302f4431eab",
+    "mtime": 1797927738.0019126,
+    "seen": 1797928581.684546,
+    "ast_hash": "5e00f8be0764717125297ec5232e5d51",
     "semantic_hash": ""
   },
   "V0ID_SPEC.md": {
@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/CodeGameStudioView.tsx": {
-    "mtime": 1797872066.3538966,
-    "seen": 1797872144.0339386,
-    "ast_hash": "53ef785bc3a178106752e666f6546773",
+    "mtime": 1797928330.587773,
+    "seen": 1797928581.684546,
+    "ast_hash": "41569557b712c5fef943e60eb3e76e59",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/CoreSoulView.tsx": {
@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/GlobalChatView.tsx": {
-    "mtime": 1797926128.426587,
-    "seen": 1797926181.0108457,
-    "ast_hash": "e9179650e517ccdf837fd8dfff336752",
+    "mtime": 1797928330.0276845,
+    "seen": 1797928581.684546,
+    "ast_hash": "348641326dddf19fe287fd7a227127e8",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/PluginsRulesView.tsx": {
@@ -216,9 +216,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/RepositoryView.tsx": {
-    "mtime": 1797926110.9084532,
-    "seen": 1797926181.0108457,
-    "ast_hash": "250a008f29cad325cf904c6f43996f45",
+    "mtime": 1797928331.2006316,
+    "seen": 1797928581.684546,
+    "ast_hash": "5c6e2f840db11b3645c07f3ab97aa86e",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/SecurityView.tsx": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/GameStudioEngineView.tsx": {
-    "mtime": 1797884369.543233,
-    "seen": 1797884649.2547736,
-    "ast_hash": "8debb842720a24f76716ec8230aea0f5",
+    "mtime": 1797928608.0614011,
+    "seen": 1797928646.1531992,
+    "ast_hash": "e56276c5e3b864a9a189eeb383040002",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/MarketingAgencyView.tsx": {
@@ -288,9 +288,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/game.ts": {
-    "mtime": 1797884252.596837,
-    "seen": 1797884649.2547736,
-    "ast_hash": "3608bf69287c65c29f437ac6a634a8b2",
+    "mtime": 1797928481.2878268,
+    "seen": 1797928581.684546,
+    "ast_hash": "21f526a1b0174f0f60e6fad84ff410ce",
     "semantic_hash": ""
   },
   "04_studios_tools/game-studio/blender/blender_headless_pipeline.py": {
@@ -618,9 +618,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/lib/v0idServer.ts": {
-    "mtime": 1797888709.5059168,
-    "seen": 1797889000.1440868,
-    "ast_hash": "5efb8c67d35c3fff5b3f99d04100835f",
+    "mtime": 1797928279.288173,
+    "seen": 1797928581.684546,
+    "ast_hash": "31e3826c317ac7a6f0043278d6498085",
     "semantic_hash": ""
   },
   "01_core_security/security-guard/guard.js": {
@@ -660,15 +660,15 @@
     "semantic_hash": ""
   },
   "04_studios_tools/game-studio/engine_runtime.js": {
-    "mtime": 1797884566.9022734,
-    "seen": 1797884649.2497783,
-    "ast_hash": "8127c2d9807842e5dbb0e9a397de7454",
+    "mtime": 1797928480.9680333,
+    "seen": 1797928581.684546,
+    "ast_hash": "e737502851459f5455ab68a79ef26cab",
     "semantic_hash": ""
   },
   "04_studios_tools/game-studio/engine_runtime.test.js": {
-    "mtime": 1797884463.4750044,
-    "seen": 1797884649.2497783,
-    "ast_hash": "e95c82912a257b2f7db88fad62e97258",
+    "mtime": 1797928509.59358,
+    "seen": 1797928581.684546,
+    "ast_hash": "fec7eef693902b5d21f8ad02b461b761",
     "semantic_hash": ""
   },
   "ui-launcher/components/Model3DViewer.tsx": {
@@ -693,6 +693,24 @@
     "mtime": 1797888711.6522315,
     "seen": 1797889000.1440868,
     "ast_hash": "ab2ff4ae1951406fa366fe1ad8ed35a8",
+    "semantic_hash": ""
+  },
+  "01_core_security/omni-router/jules.js": {
+    "mtime": 1797928278.6915667,
+    "seen": 1797928581.684546,
+    "ast_hash": "f40ec8312a20a4e65c75bffd45a538e9",
+    "semantic_hash": ""
+  },
+  "ui-launcher/components/JulesDrawer.tsx": {
+    "mtime": 1797928280.037316,
+    "seen": 1797928581.684546,
+    "ast_hash": "7dadb0ecfaeff0e1cc1b7dd94f907416",
+    "semantic_hash": ""
+  },
+  "ui-launcher/pages/api/jules.ts": {
+    "mtime": 1797928279.671033,
+    "seen": 1797928581.684546,
+    "ast_hash": "40a0676a0fb3556dc9c60d274d7555b6",
     "semantic_hash": ""
   }
 }

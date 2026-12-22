@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import http from 'node:http';
 import { OmniRouter, Gatekeeper } from './index.js';
+import { normalizeSessionId, isJulesConfigured } from './jules.js';
 import { RateLimitError, TOOL_DEFINITIONS, discoverLocalModels } from './providers.js';
 import { tools } from '../v0id-cli/tools.js';
 import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
@@ -158,6 +159,21 @@ try {
   });
   assert.strictEqual(fallbackRes.text, 'LOCAL_FALLBACK_OK');
   console.log('[TEST] Local AI discovery, tool-calling, and non-tool fallback verified!');
+
+  // OmniRoute Local Proxy Tier 1 detection via OMNIROUTE_URL
+  const prevOmniUrl = process.env.OMNIROUTE_URL;
+  process.env.OMNIROUTE_URL = mockBase;
+  const withProxy = router.getAvailableProviders({ complexity: 'complex' });
+  assert.strictEqual(withProxy[0]?.id, 'omniroute_local_proxy', 'OMNIROUTE_URL must register as Tier 1 local proxy');
+  if (prevOmniUrl === undefined) delete process.env.OMNIROUTE_URL;
+  else process.env.OMNIROUTE_URL = prevOmniUrl;
+
+  // Google Jules client session ID validation & config check
+  assert.strictEqual(normalizeSessionId('sessions/abc_123'), 'abc_123');
+  assert.strictEqual(normalizeSessionId('xyz-99'), 'xyz-99');
+  assert.throws(() => normalizeSessionId('../etc/passwd'), /inválido/i);
+  assert.strictEqual(typeof isJulesConfigured(), 'boolean');
+  console.log('[TEST] OmniRoute local proxy & Google Jules helpers verified!');
 } finally {
   mockServer.close();
 }

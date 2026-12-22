@@ -55,8 +55,24 @@ export class OmniRouter {
     const openRouterFreeCandidates = [];
 
     // =========================================================================
-    // 1º TIER ELITE: Antigravity CLI (Argon) & Gemini 3.1 Pro
+    // 1º TIER ELITE: OmniRoute Proxy Local (.env OMNIROUTE_URL), Antigravity CLI & Gemini 3.1 Pro
     // =========================================================================
+    if (process.env.OMNIROUTE_URL) {
+      const proxyUrl = normalizeOpenAIBaseUrl(process.env.OMNIROUTE_URL);
+      if (proxyUrl && isLocalOrLanUrl(proxyUrl)) {
+        eliteCandidates.push({
+          id: 'omniroute_local_proxy',
+          name: `OmniRoute Proxy Local (${process.env.OMNIROUTE_MODEL || 'auto'})`,
+          tier: 1,
+          type: 'openai_compatible',
+          baseUrl: proxyUrl,
+          key: process.env.OMNIROUTE_API_KEY || '',
+          model: process.env.OMNIROUTE_MODEL || 'auto',
+          supportsVision: true
+        });
+      }
+    }
+
     if (isAgyAvailable() || options.forceAgy) {
       eliteCandidates.push({
         id: 'agy_cli_bridge',
