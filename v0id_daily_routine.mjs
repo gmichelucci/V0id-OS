@@ -347,7 +347,9 @@ async function runHealthAndSecurityScan() {
     '01_core_security/security-guard/guard.test.js',
     '03_chat_projects_nexus/nexus-db/nexus.test.js',
     '01_core_security/omni-router/omni_router.test.js',
-    '01_core_security/v0id-cli/agent.test.js'
+    '01_core_security/v0id-cli/agent.test.js',
+    '04_studios_tools/game-studio/engine_runtime.test.js',
+    '02_plugins_automations_rules/mcp-gateway/mcp_client.test.js'
   ];
 
   let testsPassed = 0;
@@ -361,7 +363,7 @@ async function runHealthAndSecurityScan() {
       cwd: V0ID_ROOT,
       encoding: 'utf8',
       windowsHide: true,
-      timeout: 30000
+      timeout: 60000
     });
     if (r.status === 0) {
       testsPassed++;
