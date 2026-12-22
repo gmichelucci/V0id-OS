@@ -644,6 +644,31 @@ export class NexusDB {
     return this.db.prepare("SELECT * FROM research_items WHERE COALESCE(tags, '') NOT LIKE ? ORDER BY created_at DESC LIMIT ?").all(`%${excludeFragment}%`, limit);
   }
 
+  getResearchItemsFiltered({ excludeTags = ['autoforge', 'pncp'], projectId = null, limit = 100 } = {}) {
+    const clauses = [];
+    const params = [];
+    for (const tag of excludeTags) {
+      clauses.push("COALESCE(tags, '') NOT LIKE ?");
+      params.push(`%${tag}%`);
+    }
+    const norm = projectId ? String(projectId).toLowerCase().trim() : '';
+    if (norm && norm !== 'global' && norm !== 'geral') {
+      clauses.push("LOWER(COALESCE(project_id, 'global')) = ?");
+      params.push(norm);
+    }
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    params.push(limit);
+    return this.db.prepare(`SELECT * FROM research_items ${where} ORDER BY created_at DESC LIMIT ?`).all(...params);
+  }
+
+  clearHibernations() {
+    return this.db.prepare('DELETE FROM token_hibernation').run();
+  }
+
+  unmarkGoldMessage(id) {
+    return this.db.prepare('UPDATE chat_messages SET is_gold = 0 WHERE id = ?').run(Number(id));
+  }
+
   upsertResearchItem({ id, project_id = 'global', source = 'web', title, summary = '', url = '', tags = '' }) {
     const itemId = id || `res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     this.db.prepare(`

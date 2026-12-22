@@ -179,13 +179,76 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // 5. RESEARCH STUDIO (Pesquisa Web/GitHub real + persistência SQLite)
+    // 5. RESEARCH STUDIO (Pesquisa Web/GitHub + Fetch URL + Notas + Escopo por projeto)
     if (action === 'research') {
+      const scope = String(req.query.scope || req.body?.scope || 'all');
+      const projectId = String(req.query.projectId || req.body?.projectId || 'global').toLowerCase().trim();
+      const listResearch = () => nexus.getResearchItemsFiltered({
+        excludeTags: ['autoforge', 'pncp'],
+        projectId: scope === 'project' ? projectId : null,
+        limit: 100
+      });
+
       if (req.method === 'GET') {
-        return res.status(200).json({ success: true, items: nexus.getResearchItemsExcludingTag('autoforge', 80) });
+        return res.status(200).json({ success: true, items: listResearch() });
       }
       if (req.method === 'POST') {
-        const { query, projectId = 'global', synthesize = false } = req.body || {};
+        const mode = String(req.body?.mode || 'search');
+
+        if (mode === 'save_note') {
+          const title = String(req.body?.title || '').trim();
+          const summary = String(req.body?.summary || '').trim();
+          const url = String(req.body?.url || '').trim();
+          const tags = String(req.body?.tags || 'nota').trim();
+          if (!title || !summary) return res.status(400).json({ error: 'Título e conteúdo da nota são obrigatórios.' });
+          const created = nexus.upsertResearchItem({
+            id: `note_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            project_id: projectId,
+            source: 'Nota Manual',
+            title: title.slice(0, 140),
+            summary,
+            url,
+            tags
+          });
+          return res.status(201).json({ success: true, created: [created], items: listResearch() });
+        }
+
+        if (mode === 'fetch_url') {
+          const rawUrl = String(req.body?.url || '').trim();
+          const synthesize = req.body?.synthesize !== false;
+          if (!/^https?:\/\//i.test(rawUrl)) {
+            return res.status(400).json({ error: 'Informe uma URL válida começando com http:// ou https://.' });
+          }
+          const fetched = await tools.fetch_web({ url: rawUrl, maxChars: 12000 });
+          let summary = String(fetched || '');
+          let source = `URL (${new URL(rawUrl).hostname})`;
+          if (synthesize && summary.length > 200 && !summary.startsWith('Erro')) {
+            try {
+              const { OmniRouter } = await getRouterModule();
+              const router = new OmniRouter({ activeProject: projectId });
+              const syn = await router.route(
+                `Resuma em Markdown claro (pontos-chave, arquitetura/ideias principais e aplicabilidade prática) o conteúdo capturado de ${rawUrl}:\n\n${summary.slice(0, 8000)}`,
+                { fastResponse: true }
+              );
+              if (syn.text) {
+                summary = `${syn.text}\n\n---\n\n### Trecho Original Extraído\n\n${summary.slice(0, 2500)}`;
+                source = `URL + Síntese IA (${new URL(rawUrl).hostname})`;
+              }
+            } catch {}
+          }
+          const created = nexus.upsertResearchItem({
+            id: `url_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            project_id: projectId,
+            source,
+            title: String(req.body?.title || new URL(rawUrl).hostname + new URL(rawUrl).pathname).slice(0, 140),
+            summary,
+            url: rawUrl,
+            tags: String(req.body?.tags || 'url,referencia')
+          });
+          return res.status(200).json({ success: true, created: [created], items: listResearch() });
+        }
+
+        const { query, synthesize = false } = req.body || {};
         const q = String(query || '').trim();
         if (!q) return res.status(400).json({ error: 'Informe um tema para pesquisar.' });
 
@@ -241,14 +304,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           query: q,
           created,
           synthesis,
-          items: nexus.getResearchItemsExcludingTag('autoforge', 80)
+          items: listResearch()
         });
       }
       if (req.method === 'DELETE') {
         const id = String(req.query.id || req.body?.id || '');
         if (!id) return res.status(400).json({ error: 'id obrigatório' });
         nexus.deleteResearchItem(id);
-        return res.status(200).json({ success: true, items: nexus.getResearchItemsExcludingTag('autoforge', 80) });
+        return res.status(200).json({ success: true, items: listResearch() });
       }
     }
 
@@ -711,9 +774,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // 8. AÇÕES GIT (REPOSITORY HUB — sem shell injection + com ensureGitInPath)
+    // 8. AÇÕES GIT (REPOSITORY HUB — branches, pull, stash, remotes, IA commit + sem shell injection)
     if (req.method === 'POST' && action === 'git') {
-      const { gitCmd, projectId, message } = req.body || {};
+      const { gitCmd, projectId, message, branch } = req.body || {};
       const cleanProj = String(projectId || 'global').toLowerCase().trim();
       if (cleanProj === 'global' || cleanProj === 'geral') {
         return res.status(400).json({ success: false, output: 'Modo Geral não possui repositório Git. Selecione um projeto ou vincule uma pasta local.' });
@@ -724,16 +787,60 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
 
       ensureGitInPath();
+      const safeBranchName = (raw: any) => {
+        const s = String(raw || '').trim();
+        return /^[a-zA-Z0-9][a-zA-Z0-9._\/-]{0,79}$/.test(s) && !s.includes('..') ? s : null;
+      };
+
       try {
         let output = '';
+        let extra: Record<string, any> = {};
+
         if (gitCmd === 'status') {
           output = execFileSync('git', ['status', '--short', '--branch'], { cwd: targetDir, encoding: 'utf8', timeout: 15000, windowsHide: true });
         } else if (gitCmd === 'diff') {
           output = execFileSync('git', ['diff', '-U3'], { cwd: targetDir, encoding: 'utf8', timeout: 15000, windowsHide: true });
         } else if (gitCmd === 'log') {
-          output = execFileSync('git', ['log', '-n', '15', '--oneline'], { cwd: targetDir, encoding: 'utf8', timeout: 15000, windowsHide: true });
+          output = execFileSync('git', ['log', '-n', '20', '--oneline', '--decorate'], { cwd: targetDir, encoding: 'utf8', timeout: 15000, windowsHide: true });
+        } else if (gitCmd === 'branches') {
+          const raw = execFileSync('git', ['branch', '--no-color'], { cwd: targetDir, encoding: 'utf8', timeout: 10000, windowsHide: true });
+          const list = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+          const currentBranch = (list.find(l => l.startsWith('* ')) || '').replace(/^\*\s*/, '');
+          const branches = list.map(l => l.replace(/^\*\s*/, ''));
+          output = raw;
+          extra = { currentBranch, branches };
+        } else if (gitCmd === 'checkout') {
+          const targetBranch = safeBranchName(branch);
+          if (!targetBranch) return res.status(400).json({ success: false, output: 'Nome de branch inválido.' });
+          output = execFileSync('git', ['checkout', targetBranch], { cwd: targetDir, encoding: 'utf8', timeout: 15000, windowsHide: true });
+        } else if (gitCmd === 'create_branch') {
+          const targetBranch = safeBranchName(branch);
+          if (!targetBranch) return res.status(400).json({ success: false, output: 'Nome de branch inválido (use letras, números, -, _, /).' });
+          output = execFileSync('git', ['checkout', '-b', targetBranch], { cwd: targetDir, encoding: 'utf8', timeout: 15000, windowsHide: true });
+        } else if (gitCmd === 'pull') {
+          output = execFileSync('git', ['pull'], { cwd: targetDir, encoding: 'utf8', timeout: 30000, windowsHide: true });
+        } else if (gitCmd === 'stash') {
+          output = execFileSync('git', ['stash', 'push', '-m', String(message || 'v0id-stash').slice(0, 80)], { cwd: targetDir, encoding: 'utf8', timeout: 15000, windowsHide: true });
+        } else if (gitCmd === 'stash_pop') {
+          output = execFileSync('git', ['stash', 'pop'], { cwd: targetDir, encoding: 'utf8', timeout: 15000, windowsHide: true });
+        } else if (gitCmd === 'remotes') {
+          output = execFileSync('git', ['remote', '-v'], { cwd: targetDir, encoding: 'utf8', timeout: 10000, windowsHide: true });
         } else if (gitCmd === 'init') {
           output = execFileSync('git', ['init'], { cwd: targetDir, encoding: 'utf8', timeout: 15000, windowsHide: true });
+        } else if (gitCmd === 'suggest_commit') {
+          const st = execFileSync('git', ['status', '--short'], { cwd: targetDir, encoding: 'utf8', timeout: 10000, windowsHide: true }).trim();
+          const df = execFileSync('git', ['diff', '--stat'], { cwd: targetDir, encoding: 'utf8', timeout: 10000, windowsHide: true }).trim();
+          if (!st) {
+            return res.status(200).json({ success: false, output: 'Nenhuma alteração pendente no Git para gerar mensagem de commit.', cwd: targetDir });
+          }
+          const { OmniRouter } = await getRouterModule();
+          const router = new OmniRouter({ activeProject: cleanProj });
+          const r = await router.route(
+            `Gere APENAS uma linha de Conventional Commit em inglês (ex: feat(ui): add branch switcher) sem aspas e sem crases baseada neste git status/diff:\n\nSTATUS:\n${st.slice(0, 2000)}\n\nDIFF STAT:\n${df.slice(0, 2000)}`,
+            { fastResponse: true }
+          );
+          const suggested = String(r.text || '').split(/\r?\n/)[0].replace(/^[`"' ]+|[`"' ]+$/g, '').slice(0, 110);
+          return res.status(200).json({ success: true, suggested, output: `Sugestão IA (${r.providerUsed || 'OmniRoute'}): ${suggested}`, cwd: targetDir });
         } else if (gitCmd === 'commit') {
           const commitMessage = String(message || '').trim() || 'V0id auto-sync checkpoint';
           execFileSync('git', ['add', '-A'], { cwd: targetDir, encoding: 'utf8', timeout: 20000, windowsHide: true });
@@ -743,11 +850,38 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         } else {
           return res.status(400).json({ success: false, output: `Comando Git não suportado: ${gitCmd}` });
         }
-        return res.status(200).json({ success: true, output: output.trim() || 'Comando Git executado sem saída.', cwd: targetDir });
+        return res.status(200).json({ success: true, output: output.trim() || 'Comando Git executado sem saída.', cwd: targetDir, ...extra });
       } catch (err: any) {
         const combined = [err.stdout, err.stderr, err.message].filter(Boolean).join('\n').trim();
         return res.status(200).json({ success: false, output: combined || 'Erro ao executar Git.', cwd: targetDir });
       }
+    }
+
+    // 8B. CORE SOUL HELPERS (limpar hibernações 429, ping OmniRoute, remover GOLD)
+    if (req.method === 'POST' && action === 'clear_hibernations') {
+      nexus.clearHibernations();
+      return res.status(200).json({ success: true, message: 'Hibernações de provedores (429) limpas com sucesso.' });
+    }
+
+    if (req.method === 'POST' && action === 'unmark_gold') {
+      const id = Number(req.body?.id || 0);
+      if (!id) return res.status(400).json({ error: 'id obrigatório' });
+      nexus.unmarkGoldMessage(id);
+      return res.status(200).json({ success: true, goldMessages: nexus.getGoldMessages(20) });
+    }
+
+    if (req.method === 'POST' && action === 'test_router') {
+      const started = Date.now();
+      const { OmniRouter } = await getRouterModule();
+      const router = new OmniRouter({ activeProject: 'v0id' });
+      const r = await router.route('Responda apenas: OK', { fastResponse: true });
+      return res.status(200).json({
+        success: true,
+        provider: r.providerUsed || 'OmniRoute',
+        model: r.model || '',
+        latencyMs: Date.now() - started,
+        reply: String(r.text || '').slice(0, 120)
+      });
     }
 
     // 9. SINCRONIZAÇÃO / BACKUP LOCAL DE PASTA (Funciona para v0id, internos e local:)

@@ -35,6 +35,17 @@ try {
   const marked = db.markLastMessageGold('demo_proj', 's1');
   assert.strictEqual(marked?.text, 'gold_answer_s1', 'Gold mark must target last assistant reply even when sender is provider name');
   assert(db.getGoldMessages(10).some(m => m.text === 'gold_answer_s1'), 'getGoldMessages must return marked message');
+  db.unmarkGoldMessage(marked.id);
+  assert(!db.getGoldMessages(10).some(m => m.id === marked.id), 'unmarkGoldMessage must remove gold flag');
+
+  // Research scoping & tag exclusions (Studio 6)
+  db.upsertResearchItem({ id: 'r_proj', project_id: 'demo_proj', title: 'Proj Doc', tags: 'react' });
+  db.upsertResearchItem({ id: 'r_pncp', project_id: 'demo_proj', title: 'PNCP Tender', tags: 'pncp,SP' });
+  db.upsertResearchItem({ id: 'r_af', project_id: 'global', title: 'AutoForge Repo', tags: 'autoforge,github' });
+  const scopedRes = db.getResearchItemsFiltered({ projectId: 'demo_proj' });
+  assert.strictEqual(scopedRes.length, 1, 'Filtered research must exclude autoforge/pncp and scope by project');
+  assert.strictEqual(scopedRes[0].id, 'r_proj');
+  db.clearHibernations();
 
   // 4. Persisted studio tables (settings, security_events, cron_flows, plugins, research, finances, marketing)
   db.setSetting('v0id_rules', { ponytail: true, cavemanMode: true });

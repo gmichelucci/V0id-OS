@@ -1,6 +1,6 @@
 {
   "0": "CodeGameStudioView.tsx",
-  "1": "ProjectFileTree.tsx",
+  "1": "GlobalChatView.tsx",
   "2": "NexusDB",
   "3": "index.js",
   "4": "package.json",
@@ -27,18 +27,15 @@
   "25": "mcp_client.js",
   "26": "tools.js",
   "27": "v0id_daily_routine.mjs",
-  "28": "react",
+  "28": "V0idAgent",
   "29": "StudioView.tsx",
   "30": "GameStudioEngineView.tsx",
-  "31": "v0id_self_healing_suite.mjs",
+  "31": "PluginsMcpAuditView.tsx",
   "32": ".getProject",
   "33": "GlobalChatView.tsx",
   "34": ".clearHibernation",
   "35": "middleware.ts",
   "36": ".constructor",
-  "37": "setup.js",
-  "42": "GoogleFlowBridge",
   "43": ".getDailyConfig",
-  "44": ".getProposal",
-  "46": "setup_flow.js"
+  "44": ".getProposal"
 }

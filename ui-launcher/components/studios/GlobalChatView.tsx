@@ -70,6 +70,7 @@ const SLASH_COMMANDS = [
   { cmd: '/rollback', desc: 'Reverter a última alteração gravada em disco', icon: '↩️' },
   { cmd: '/compact', desc: 'Compactar histórico com resumo executivo', icon: '📦' },
   { cmd: '/repo', desc: 'Mostrar pasta física e status do workspace', icon: '📁' },
+  { cmd: '/mcp', desc: 'Abrir Gateway de Plugins & Servidores MCP', icon: '🔌' },
   { cmd: '/goal', desc: 'Enviar tarefa longa para execução no Autopilot', icon: '🚀' }
 ];
 
@@ -101,6 +102,10 @@ function formatToolBadge(t: any): string {
   if (toolName === 'generate_image') return `${toolName} -> ${String(t.args?.prompt || 'imagem').slice(0, 42)}`;
   if (toolName === 'attach_image') return `visão -> ${t.args?.name || 'imagem'}`;
   if (toolName === 'attach_file') return `anexo -> ${t.args?.name || 'arquivo'} (${formatFileSize(t.args?.size || 0)})`;
+  if (toolName.startsWith('mcp__')) {
+    const parts = toolName.split('__');
+    return `🔌 MCP ${parts[1] || 'srv'} -> ${parts.slice(2).join('_') || toolName}`;
+  }
   return toolName;
 }
 
@@ -122,6 +127,7 @@ export default function GlobalChatView({
 
   const [activeView, setActiveView] = useState<'chat' | 'customizations' | 'automations'>('chat');
   const [customTab, setCustomTab] = useState<'rules' | 'plugins'>('rules');
+  const [mcpSummary, setMcpSummary] = useState({ connectedServers: 0, liveMcpToolCount: 0 });
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [filesPanelOpen, setFilesPanelOpen] = useState(false);
 
@@ -237,6 +243,21 @@ export default function GlobalChatView({
   };
 
   const exploreDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (activeView !== 'chat') return;
+    fetch('/api/mcp?action=status')
+      .then(r => r.json())
+      .then(d => {
+        if (d.success && d.summary) {
+          setMcpSummary({
+            connectedServers: Number(d.summary.connectedServers || 0),
+            liveMcpToolCount: Number(d.summary.liveMcpToolCount || 0)
+          });
+        }
+      })
+      .catch(() => {});
+  }, [activeView]);
   const lastUserAttachmentsRef = useRef<AttachedFile[]>([]);
 
   const toggleSwitch = (key: keyof typeof DEFAULT_TOGGLES) => {
@@ -658,6 +679,10 @@ export default function GlobalChatView({
     } else if (cmd === '/terminal') {
       setTerminalOpen(prev => !prev);
       setInputVal('');
+    } else if (cmd === '/mcp') {
+      setActiveView('customizations');
+      setCustomTab('plugins');
+      setInputVal('');
     } else {
       setInputVal(cmd + ' ');
     }
@@ -790,6 +815,12 @@ export default function GlobalChatView({
     }
     if (cleanCmd === '/terminal') {
       setTerminalOpen(prev => !prev);
+      setInputVal('');
+      return;
+    }
+    if (cleanCmd === '/mcp') {
+      setActiveView('customizations');
+      setCustomTab('plugins');
       setInputVal('');
       return;
     }
@@ -1604,7 +1635,7 @@ export default function GlobalChatView({
               </div>
             ) : (
               <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-                <PluginsMcpAuditView activeProject={currentProjectObj.name} embedded />
+                <PluginsMcpAuditView activeProject={currentProjectObj.name} projectId={selectedProjectId} embedded />
               </div>
             )}
           </div>
@@ -1667,6 +1698,21 @@ export default function GlobalChatView({
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
+                  onClick={() => { setActiveView('customizations'); setCustomTab('plugins'); }}
+                  title="Abrir Gateway MCP & Plugins"
+                  className={`hidden md:flex text-xs px-2.5 py-1 rounded-lg transition items-center gap-1 cursor-pointer border ${
+                    mcpSummary.connectedServers > 0
+                      ? 'bg-emerald-950/50 text-emerald-300 border-emerald-700/50'
+                      : 'bg-white/[0.04] hover:bg-white/[0.08] text-gray-300 border-white/[0.08]'
+                  }`}
+                >
+                  <span>🔌</span>
+                  <span className="font-mono text-[11px]">
+                    {mcpSummary.connectedServers > 0 ? `MCP (${mcpSummary.liveMcpToolCount})` : 'MCP'}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     const next = !filesPanelOpen;
                     setFilesPanelOpen(next);
@@ -1700,14 +1746,33 @@ export default function GlobalChatView({
                   Terminal
                 </button>
                 {messages.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={markLastGold}
-                    title="Aprovar última resposta como padrão GOLD"
-                    className="text-xs px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-amber-500/20 text-amber-300 border border-white/[0.08] cursor-pointer"
-                  >
-                    ⭐
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const md = messages.map(m => `### ${m.sender} (${m.time})\n\n${m.text}\n`).join('\n---\n\n');
+                        const blob = new Blob([`# ${activeSessionObj?.title || currentProjectObj.name}\n\n${md}`], { type: 'text/markdown;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `chat_${projectSlug}_${Date.now()}.md`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      title="Exportar conversa em Markdown (.md)"
+                      className="text-xs px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-gray-300 border border-white/[0.08] cursor-pointer"
+                    >
+                      ⬇️
+                    </button>
+                    <button
+                      type="button"
+                      onClick={markLastGold}
+                      title="Aprovar última resposta como padrão GOLD"
+                      className="text-xs px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-amber-500/20 text-amber-300 border border-white/[0.08] cursor-pointer"
+                    >
+                      ⭐
+                    </button>
+                  </>
                 )}
               </div>
             </header>
