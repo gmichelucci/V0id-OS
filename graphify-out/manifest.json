@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "01_core_security/omni-router/omni_router.test.js": {
-    "mtime": 1797928543.7370212,
-    "seen": 1797928581.684546,
-    "ast_hash": "cad9aa98db7ee797000e541b0a005d40",
+    "mtime": 1798061659.4786196,
+    "seen": 1798061740.0467353,
+    "ast_hash": "89ce7cfb3bde33a3551745d34bcdadf8",
     "semantic_hash": ""
   },
   "01_core_security/omni-router/providers.js": {
@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/GlobalChatView.tsx": {
-    "mtime": 1797928330.0276845,
-    "seen": 1797928581.684546,
-    "ast_hash": "348641326dddf19fe287fd7a227127e8",
+    "mtime": 1798061648.7986114,
+    "seen": 1798061740.0477476,
+    "ast_hash": "aa13f5d1e2cd81e6a71fbb597f207aad",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/PluginsRulesView.tsx": {
@@ -618,9 +618,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/lib/v0idServer.ts": {
-    "mtime": 1797928279.288173,
-    "seen": 1797928581.684546,
-    "ast_hash": "31e3826c317ac7a6f0043278d6498085",
+    "mtime": 1798061593.0529985,
+    "seen": 1798061740.0477476,
+    "ast_hash": "783b17f180e78f5648967e186bd62cd8",
     "semantic_hash": ""
   },
   "01_core_security/security-guard/guard.js": {
@@ -711,6 +711,18 @@
     "mtime": 1797928279.671033,
     "seen": 1797928581.684546,
     "ast_hash": "40a0676a0fb3556dc9c60d274d7555b6",
+    "semantic_hash": ""
+  },
+  "01_core_security/omni-router/local_engine.js": {
+    "mtime": 1798061592.0442588,
+    "seen": 1798061740.0467353,
+    "ast_hash": "d0a3e4321604492b936ab1139708520d",
+    "semantic_hash": ""
+  },
+  "ui-launcher/pages/api/local-llm.ts": {
+    "mtime": 1798061593.631416,
+    "seen": 1798061740.0477476,
+    "ast_hash": "93165a517f8aab2be50e186e7559d362",
     "semantic_hash": ""
   }
 }

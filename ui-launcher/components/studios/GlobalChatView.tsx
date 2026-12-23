@@ -148,6 +148,15 @@ export default function GlobalChatView({
   const [selectedLocalModelId, setSelectedLocalModelId] = useState<string>('');
   const [localCustomUrl, setLocalCustomUrl] = useState<string>('');
   const [localModelsLoading, setLocalModelsLoading] = useState<boolean>(false);
+  const [localEngine, setLocalEngine] = useState<{
+    runtimeInstalled: boolean;
+    running: boolean;
+    starting: boolean;
+    backend: string;
+    activeModel: string;
+    models: Array<{ filename: string; name: string; sizeGB: number }>;
+  }>({ runtimeInstalled: false, running: false, starting: false, backend: 'idle', activeModel: '', models: [] });
+  const [localEngineBusy, setLocalEngineBusy] = useState(false);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [inputVal, setInputVal] = useState('');
   const [isThinking, setIsThinking] = useState(false);
@@ -246,6 +255,53 @@ export default function GlobalChatView({
   };
 
   const exploreDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const loadLocalEngineStatus = async () => {
+    try {
+      const r = await fetch('/api/local-llm?action=status');
+      const d = await r.json();
+      if (d.success) {
+        setLocalEngine({
+          runtimeInstalled: Boolean(d.runtimeInstalled),
+          running: Boolean(d.running),
+          starting: Boolean(d.starting),
+          backend: d.backend || 'idle',
+          activeModel: d.activeModel || '',
+          models: Array.isArray(d.models) ? d.models : []
+        });
+      }
+    } catch {}
+  };
+
+  const handleToggleLocalEngine = async (modelFile?: string) => {
+    setLocalEngineBusy(true);
+    try {
+      const action = localEngine.running ? 'stop' : 'start';
+      const res = await fetch('/api/local-llm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, modelFile })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(data.message || (action === 'start' ? 'Motor local ligado!' : 'Motor local desligado!'));
+      } else {
+        showToast(`Erro IA Local: ${data.error}`);
+      }
+      await loadLocalEngineStatus();
+      await loadLocalModels();
+    } catch (e: any) {
+      showToast(`Erro IA Local: ${e.message}`);
+    } finally {
+      setLocalEngineBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (chatMode === 'local_ai' || activeView === 'customizations') {
+      loadLocalEngineStatus();
+    }
+  }, [chatMode, activeView]);
 
   useEffect(() => {
     if (activeView !== 'chat') return;
@@ -1542,33 +1598,63 @@ export default function GlobalChatView({
             {customTab === 'rules' ? (
               <div className="flex-1 overflow-y-auto p-6">
                 <div className="max-w-4xl mx-auto space-y-5">
-                  {/* Motor de IA Local (Ollama / LM Studio / llama.cpp) */}
+                  {/* Motor de IA Local (Embutido V0id llama.cpp Vulkan + Ollama / LM Studio) */}
                   <div className="p-4 rounded-xl border border-white/[0.09] bg-[#12121b] space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h3 className="text-xs font-semibold text-white flex items-center gap-2">
-                          <span>🖥️ IA Local Offline (Ollama / LM Studio / llama.cpp)</span>
+                        <h3 className="text-xs font-semibold text-white flex items-center gap-2 flex-wrap">
+                          <span>🖥️ IA Local Offline (Motor Embutido V0id + Ollama / LM Studio / Proxy)</span>
                           <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
-                            localModels.length > 0
+                            localModels.length > 0 || localEngine.running
                               ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                               : 'bg-white/[0.06] text-gray-400'
                           }`}>
-                            {localModels.length > 0 ? `${localModels.length} modelo(s) ativo(s)` : 'Offline'}
+                            {localEngine.running
+                              ? `🟢 ${localEngine.activeModel} (${localEngine.backend})`
+                              : localModels.length > 0
+                                ? `${localModels.length} modelo(s) ativo(s)`
+                                : 'Parado (0 MB RAM)'}
                           </span>
                         </h3>
                         <p className="text-[11px] text-gray-400 mt-0.5">
-                          Roda 100% na sua máquina ou em outro PC com GPU na sua rede local, sem enviar dados para a nuvem.
+                          Roda 100% na sua máquina via motor portátil <code>llama-server</code> (Vulkan Iris Xe / CPU AVX2) sem instalar programas extras — só consome RAM quando ligado.
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => loadLocalModels()}
-                        disabled={localModelsLoading}
-                        className="text-xs px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 cursor-pointer"
-                      >
-                        {localModelsLoading ? 'Detectando...' : '↻ Detectar Modelos'}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {localEngine.runtimeInstalled && localEngine.models.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleLocalEngine(localEngine.models[0]?.filename)}
+                            disabled={localEngineBusy}
+                            className={`text-xs px-3 py-1.5 rounded-lg font-bold cursor-pointer disabled:opacity-50 ${
+                              localEngine.running
+                                ? 'bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border border-rose-500/40'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                            }`}
+                          >
+                            {localEngineBusy ? '⏳ Aguarde...' : localEngine.running ? '⏹️ Desligar (Liberar RAM)' : `▶️ Ligar ${localEngine.models[0]?.name}`}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => { loadLocalEngineStatus(); loadLocalModels(); }}
+                          disabled={localModelsLoading}
+                          className="text-xs px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 cursor-pointer"
+                        >
+                          {localModelsLoading ? 'Detectando...' : '↻ Detectar'}
+                        </button>
+                      </div>
                     </div>
+
+                    {localEngine.models.length > 0 && (
+                      <div className="flex flex-wrap gap-2 text-[10px] font-mono">
+                        {localEngine.models.map(m => (
+                          <span key={m.filename} className="px-2 py-0.5 rounded bg-indigo-950/60 border border-indigo-700/40 text-indigo-200">
+                            📦 {m.name} ({m.sizeGB} GB)
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap gap-2 items-center">
                       <input
@@ -2139,19 +2225,39 @@ export default function GlobalChatView({
                                 <option key={m.id} value={m.id} className="bg-[#14141c] text-gray-200">{m.label}</option>
                               ))}
                             </select>
+                            {localEngine.running && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleLocalEngine()}
+                                disabled={localEngineBusy}
+                                title={`Desligar motor local (${localEngine.backend}) para liberar RAM`}
+                                className="text-[10px] px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 cursor-pointer"
+                              >
+                                ⏹️
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => loadLocalModels()}
+                              onClick={() => { loadLocalEngineStatus(); loadLocalModels(); }}
                               title="Atualizar modelos locais"
                               className="text-[11px] text-gray-400 hover:text-white px-1.5 py-1 rounded-lg hover:bg-white/[0.06] cursor-pointer"
                             >
                               {localModelsLoading ? '…' : '↻'}
                             </button>
                           </div>
+                        ) : localEngine.runtimeInstalled && localEngine.models.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleLocalEngine(localEngine.models[0]?.filename)}
+                            disabled={localEngineBusy}
+                            className="text-[10px] px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/40 font-semibold cursor-pointer"
+                          >
+                            {localEngineBusy ? '⏳ Ligando Qwen3...' : `▶️ Ligar ${localEngine.models[0]?.name}`}
+                          </button>
                         ) : (
                           <button
                             type="button"
-                            onClick={() => { setActiveView('customizations'); setCustomTab('rules'); loadLocalModels(); }}
+                            onClick={() => { setActiveView('customizations'); setCustomTab('rules'); loadLocalEngineStatus(); loadLocalModels(); }}
                             title="Nenhum motor local detectado — clique para configurar"
                             className="text-[10px] px-2 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 cursor-pointer"
                           >

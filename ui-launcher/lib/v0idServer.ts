@@ -106,6 +106,14 @@ export async function getJulesModule() {
   return g.__v0idJulesModule;
 }
 
+export async function getLocalEngineModule() {
+  if (!g.__v0idLocalEngineModule) {
+    const leUrl = pathToFileURL(path.join(V0ID_ROOT, '01_core_security', 'omni-router', 'local_engine.js')).href;
+    g.__v0idLocalEngineModule = await dynamicImport(leUrl);
+  }
+  return g.__v0idLocalEngineModule;
+}
+
 export async function resolveProjectDir(projectId?: string): Promise<string | null> {
   const cleanId = String(projectId || 'global').toLowerCase().trim();
   if (cleanId === 'global' || cleanId === 'geral') return null;
