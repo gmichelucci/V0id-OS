@@ -11,7 +11,8 @@ import {
   getToolsModule,
   getAgentModule,
   getFlowBridgeModule,
-  getMcpClientModule
+  getMcpClientModule,
+  getGameRuntimeModule
 } from '../../lib/v0idServer';
 
 const pendingApprovals: Map<string, (approved: boolean) => void> =
@@ -178,6 +179,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ensureReaConnected,
       getReaSpecialistPlaybook
     } = await getMcpClientModule();
+    const {
+      hasGodotBlenderIntent,
+      resolveGameEngineDir,
+      getGodotBlenderSpecialistPlaybook,
+      getGodotBlenderToolRuntime
+    } = await getGameRuntimeModule();
 
     const graphifyPluginEnabled = isBuiltinPluginEnabled(nexus, 'graphify-ast');
     const flowPluginEnabled = isBuiltinPluginEnabled(nexus, 'google-flow-bridge');
@@ -193,18 +200,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const projectRow = nexus.getProject(activeProj);
     const projectName = projectRow?.name || (activeProj === 'v0id' ? 'V0id OS' : 'Geral');
 
-    // Carrega histórico recente antecipadamente para detectar continuidade de sessões REA
+    // Carrega histórico recente antecipadamente para detectar continuidade de sessões REA / Godot / Blender
     const previousHistory = nexus.getChatMessages(activeProj, activeSession, 40);
-    const hadRecentReaTool = previousHistory.slice(-6).some((h: any) =>
-      Array.isArray(h?.toolResults) && h.toolResults.some((tr: any) => String(tr?.tool || '').startsWith('mcp__rea_reverse_mcp__'))
+    const recentTools = previousHistory.slice(-6).flatMap((h: any) =>
+      Array.isArray(h?.toolResults) ? h.toolResults.map((tr: any) => String(tr?.tool || '')) : []
     );
+    const hadRecentReaTool = recentTools.some((t: string) => t.startsWith('mcp__rea_reverse_mcp__'));
+    const hadRecentGameTool = recentTools.some((t: string) => t === 'godot_studio' || t === 'blender_studio');
     const hasReaTargetIntent = hasReaIntent(message) || hadRecentReaTool;
+    const gameEngineDir = projectRoot ? resolveGameEngineDir(projectRoot) : '';
+    const hasGameIntent = hasGodotBlenderIntent(message) || hadRecentGameTool;
 
     if (hasReaTargetIntent && reaPluginEnabled) {
       await ensureReaConnected(nexus, projectRoot || undefined);
     }
     const mcpRuntime = getActiveMcpToolRuntime(nexus);
     const reaConnected = mcpRuntime.activeServers.some((s: any) => s.id === 'rea-reverse-mcp');
+    const gameRuntime = hasGameIntent ? getGodotBlenderToolRuntime(projectRoot || '', activeProj) : { toolDefinitions: [], toolHandlers: {}, engineDir: gameEngineDir };
 
     const agent = new V0idAgent({ activeProject: activeProj });
 
@@ -229,7 +241,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 ${repoSection}
 
 CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
-- Você tem acesso real ao disco rígido, terminal PowerShell (Windows), browser headless, web_search, fetch_web, graphify, generate_image, generate_video e engenharia reversa embutida via REA 6.8.0 (230 tools MCP + Ghidra 12.1.4 + JDK 21 + JADX 0.7.1 + .NET/JS/Electron/IL2CPP/Godot PCK).
+- Você tem acesso real ao disco rígido, terminal PowerShell (Windows), browser headless, web_search, fetch_web, graphify, generate_image, generate_video, engenharia reversa embutida via REA 6.8.0 (230 tools MCP + Ghidra 12.1.4 + JDK 21 + JADX 0.7.1) e desenvolvimento de jogos/3D nativo via Godot 4.3 + Blender 4.x (\`godot_studio\` e \`blender_studio\`).
 - Se o usuário pedir para ler, criar, corrigir, testar ou investigar algo no projeto, use suas ferramentas reais autonomamente até concluir e verificar.
 - Ao apresentar resultados de ferramentas de mídia ou comandos, relate APENAS fatos reais retornados pelas ferramentas.
 - Responda em português natural, claro e bem formatado em Markdown.`;
@@ -259,6 +271,9 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
     }
     if (reaConnected && hasReaTargetIntent) {
       systemPrompt += `\n\n${getReaSpecialistPlaybook()}`;
+    }
+    if (hasGameIntent) {
+      systemPrompt += `\n\n${getGodotBlenderSpecialistPlaybook(gameRuntime.engineDir)}`;
     }
     if (toggles?.rtkSlim === false) {
       systemPrompt += '\n\n[MODO DETALHADO]: Apresente saídas técnicas completas sem resumir excessivamente.';
@@ -530,8 +545,8 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
     const coreToolDefs = allowGraphifyTool
       ? TOOL_DEFINITIONS
       : TOOL_DEFINITIONS.filter((t: any) => t.function?.name !== 'graphify');
-    const baseToolDefs = [...coreToolDefs, ...mcpRuntime.toolDefinitions];
-    const activeToolsMap: Record<string, any> = { ...tools, ...mcpRuntime.toolHandlers };
+    const baseToolDefs = [...coreToolDefs, ...mcpRuntime.toolDefinitions, ...gameRuntime.toolDefinitions];
+    const activeToolsMap: Record<string, any> = { ...tools, ...mcpRuntime.toolHandlers, ...gameRuntime.toolHandlers };
     const allowedToolDefs = isPlanMode
       ? coreToolDefs.filter((t: any) => READ_ONLY_TOOLS.has(t.function?.name))
       : baseToolDefs;

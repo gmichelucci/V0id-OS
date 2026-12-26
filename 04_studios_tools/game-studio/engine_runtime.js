@@ -788,3 +788,336 @@ export function scanGameWorkspace(engineDir) {
   result.configs.sort();
   return result;
 }
+
+// =========================================================================
+// 6. INTRINSIC GODOT 4.3 & BLENDER 4.x SPECIALIST RUNTIME (CHAT + AUTOPILOT)
+// =========================================================================
+
+const GODOT_BLENDER_INTENT_RE = /(?:^\/(?:godot|blender)\b|\b(?:godot|gdscript|gdshader|project\.godot|characterbody[23]d|rigidbody[23]d|area[23]d|node[23]d|packedscene|tilemap|navigationagent|animationplayer|blender|bpy|bmesh|geometry\s+nodes|principled\s+bsdf|uv\s*unwrap|rigging|armature|mesh\s*3d|modelo\s+3d|cena\s+3d|shader\s+godot|exportar\s+glb|export_scene\.gltf)\b|\.(?:tscn|tres|gd|gdshader|blend|glb|gltf)\b)/i;
+
+export function hasGodotBlenderIntent(text = '') {
+  return GODOT_BLENDER_INTENT_RE.test(String(text || ''));
+}
+
+export function resolveGameEngineDir(projectRoot) {
+  if (!projectRoot) return '';
+  if (fs.existsSync(path.join(projectRoot, 'project.godot'))) return projectRoot;
+  for (const sub of ['godot', 'game', path.join('src', 'v0id-game-engine')]) {
+    const cand = path.join(projectRoot, sub);
+    if (fs.existsSync(path.join(cand, 'project.godot'))) return cand;
+  }
+  return projectRoot;
+}
+
+function resolveInsideDir(baseDir, rawRel) {
+  if (!baseDir || !rawRel) return null;
+  const cleaned = String(rawRel).trim().replace(/^res:\/\//i, '');
+  const resolved = path.isAbsolute(cleaned) ? path.resolve(cleaned) : path.resolve(baseDir, cleaned);
+  const rel = path.relative(baseDir, resolved);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  return resolved;
+}
+
+export async function checkGodotHeadless(engineDir, scriptRelPath = '') {
+  const godot = findGodotPaths();
+  if (!godot.installed) {
+    return { ok: false, error: 'Godot 4.3 não encontrado no V0id.' };
+  }
+  if (!engineDir || !fs.existsSync(path.join(engineDir, 'project.godot'))) {
+    return { ok: false, error: `project.godot não encontrado em "${engineDir || '(vazio)'}".` };
+  }
+
+  const exe = godot.consoleExe || godot.guiExe;
+  const args = ['--headless', '--path', engineDir];
+  let checkedTarget = 'project.godot';
+
+  if (scriptRelPath && String(scriptRelPath).trim()) {
+    const absScript = resolveInsideDir(engineDir, scriptRelPath);
+    if (!absScript || !fs.existsSync(absScript)) {
+      return { ok: false, error: `Script não encontrado dentro do projeto Godot: ${scriptRelPath}` };
+    }
+    const relPosix = path.relative(engineDir, absScript).replace(/\\/g, '/');
+    args.push('--check-only', '--script', `res://${relPosix}`);
+    checkedTarget = `res://${relPosix}`;
+  } else {
+    args.push('--quit');
+  }
+
+  try {
+    const { stdout, stderr } = await execFileAsync(exe, args, {
+      cwd: engineDir,
+      timeout: 30_000,
+      windowsHide: true
+    });
+    const combined = [stdout, stderr].filter(Boolean).join('\n').trim();
+    const errorLines = combined.split(/\r?\n/).filter(l => /ERROR:|SCRIPT ERROR:|Parse Error/i.test(l));
+    return {
+      ok: errorLines.length === 0,
+      target: checkedTarget,
+      exitCode: 0,
+      errors: errorLines,
+      output: combined.slice(-4000)
+    };
+  } catch (err) {
+    const combined = [err.stdout, err.stderr, err.message].filter(Boolean).join('\n').trim();
+    const errorLines = combined.split(/\r?\n/).filter(l => /ERROR:|SCRIPT ERROR:|Parse Error/i.test(l));
+    return {
+      ok: false,
+      target: checkedTarget,
+      exitCode: typeof err.code === 'number' ? err.code : 1,
+      errors: errorLines.length > 0 ? errorLines : [err.message],
+      output: combined.slice(-4000)
+    };
+  }
+}
+
+export async function runBlenderHeadlessBpy({ scriptCode, outputGlbName = '', blendFile = '', engineDir }) {
+  const detected = findBlenderPath();
+  if (!detected.installed || !isValidBlenderExecutable(detected.path)) {
+    return { ok: false, error: 'Blender não encontrado. Instale o Blender portátil na aba Game Studio.' };
+  }
+  const sec = validateBpyScript(scriptCode);
+  if (!sec.ok) {
+    return { ok: false, error: sec.reason };
+  }
+  if (!engineDir) {
+    return { ok: false, error: 'Selecione um projeto/pasta ativa para gravar o ativo do Blender.' };
+  }
+
+  let resolvedBlend = '';
+  if (blendFile && String(blendFile).trim()) {
+    const safeBlend = resolveInsideDir(engineDir, blendFile);
+    if (!safeBlend || !fs.existsSync(safeBlend)) {
+      return { ok: false, error: `Arquivo .blend não encontrado no projeto: ${blendFile}` };
+    }
+    resolvedBlend = safeBlend;
+  }
+
+  const cleanSlug = String(outputGlbName || 'v0id_asset')
+    .replace(/\.glb$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'v0id_asset';
+  const modelsDir = path.join(engineDir, 'assets', 'models');
+  fs.mkdirSync(modelsDir, { recursive: true });
+  const targetGlb = path.join(modelsDir, `${cleanSlug}.glb`);
+
+  const tmpScript = path.join(os.tmpdir(), `v0id_bpy_tool_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.py`);
+  fs.writeFileSync(tmpScript, String(scriptCode), 'utf8');
+
+  const args = ['--background', '--factory-startup'];
+  if (resolvedBlend) args.push(resolvedBlend);
+  args.push('--python-exit-code', '1', '--python', tmpScript);
+
+  try {
+    const { stdout, stderr } = await execFileAsync(detected.path, args, {
+      cwd: engineDir,
+      timeout: 60_000,
+      windowsHide: true,
+      env: { ...process.env, V0ID_OUTPUT_GLB: targetGlb, V0ID_ENGINE_DIR: engineDir }
+    });
+    const glbExists = fs.existsSync(targetGlb);
+    const glbSize = glbExists ? fs.statSync(targetGlb).size : 0;
+    const magic = glbExists && glbSize >= 4 ? fs.readFileSync(targetGlb).subarray(0, 4).toString('ascii') : '';
+    return {
+      ok: true,
+      exe: detected.path,
+      outputPath: glbExists ? path.relative(engineDir, targetGlb).replace(/\\/g, '/') : null,
+      absoluteOutputPath: glbExists ? targetGlb : null,
+      glbSize,
+      validGlbMagic: magic === 'glTF',
+      output: [stdout, stderr].filter(Boolean).join('\n').trim().slice(-3000)
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      exe: detected.path,
+      error: [err.stderr, err.stdout, err.message].filter(Boolean).join('\n').trim().slice(-3000)
+    };
+  } finally {
+    try { fs.unlinkSync(tmpScript); } catch {}
+  }
+}
+
+export function getGodotBlenderSpecialistPlaybook(engineDir = '') {
+  const godot = findGodotPaths();
+  const blender = findBlenderPath();
+  const ws = engineDir ? scanGameWorkspace(engineDir) : null;
+
+  const envSummary = [
+    `- Godot 4.3: ${godot.installed ? `ATIVO (${godot.source})` : 'não instalado'}`,
+    `- Blender 4.x: ${blender.installed ? `ATIVO (${blender.source})` : 'não instalado'}`,
+    ws && ws.exists
+      ? `- Projeto ativo: "${engineDir}" (${ws.hasProjectGodot ? `project.godot="${ws.projectName || 'Godot'}"` : 'sem project.godot'}, ${ws.scenes.length} cenas .tscn, ${ws.scripts.length} scripts, ${ws.models.length} .glb, ${ws.blends.length} .blend)`
+      : '- Projeto ativo: selecione um projeto na barra lateral para gravar cenas/modelos.'
+  ].join('\n');
+
+  return `[ESPECIALISTA INTRÍNSECO GODOT 4.3 & BLENDER 4.x — PROTOCOLO DE ENGENHARIA DE JOGOS E 3D]
+Você domina nativamente Godot 4.3 (GDScript 2.0, .tscn format=3, GDShader, arquitetura de nós) e Blender 4.x Python (\`bpy\`, \`bmesh\`, PBR Principled BSDF, pipeline glTF/GLB → Godot) usando as tools \`godot_studio\` e \`blender_studio\`, além de \`read_file\`, \`write_file\` e \`apply_diff\`.
+
+AMBIENTE DETECTADO AGORA:
+${envSummary}
+
+1. PROTOCOLO GODOT 4.3 (GDScript 2.0 & Cenas):
+- Antes de editar um projeto Godot existente, inspecione a estrutura com \`godot_studio(action: "scan_workspace")\` e leia a árvore real da cena com \`godot_studio(action: "inspect_scene", scenePath: "...")\`.
+- Escreva SEMPRE GDScript 2.0 tipado (\`var speed: float = 5.0\`, \`func _physics_process(delta: float) -> void:\`), usando \`@export\`, \`@onready\`, \`CharacterBody3D\`/\`CharacterBody2D\`, \`move_and_slide()\` SEM argumentos (nunca sintaxe Godot 3), \`Input.get_vector(...)\` e sinais com \`signal.connect(callable)\` (nunca strings).
+- Ao criar/editar \`.tscn\`, use \`[gd_scene format=3]\`, \`[ext_resource]\` com IDs consistentes e caminhos \`res://...\`. O plugin \`addons/v0id_bridge\` sincroniza mudanças automaticamente no Editor Godot aberto.
+- VALIDAÇÃO OBRIGATÓRIA: após criar ou modificar qualquer \`.gd\` ou \`.tscn\`, chame \`godot_studio(action: "check_headless", scriptPath: "...")\` (ou sem \`scriptPath\` para checar o projeto inteiro) para garantir ZERO \`Parse Error\` / \`SCRIPT ERROR\` no Godot 4.3 real antes de responder.
+
+2. PROTOCOLO BLENDER 4.x (\`bpy\` Headless & Pipeline → Godot):
+- Para gerar, modificar ou inspecionar modelos 3D, use \`blender_studio(action: "run_bpy", scriptCode: "...", outputGlbName: "nome")\` — seu script passa pelo Security Guard e grava direto em \`assets/models/<nome>.glb\` via \`os.environ['V0ID_OUTPUT_GLB']\`.
+- Regras obrigatórias de \`bpy\` no Blender 4.x:
+  * Importe apenas \`bpy\`, \`bmesh\`, \`math\`, \`mathutils\`, \`os\` (nunca \`subprocess\`, \`socket\`, \`eval\`, \`open()\`).
+  * Para cenas novas: comece com \`bpy.ops.wm.read_factory_settings(use_empty=True)\`; construa malha limpa/manifold, escala em metros com pivô coerente na base/origem.
+  * Materiais PBR 4.x: use \`Principled BSDF\` com sockets válidos no Blender 4.x (\`Base Color\`, \`Metallic\`, \`Roughness\`, \`IOR\`, \`Specular IOR Level\`, \`Emission Color\`, \`Emission Strength\` — NUNCA sockets removidos do 3.x como \`Specular\` ou \`Subsurface Color\`).
+  * Exportação pronta para Godot: \`bpy.ops.export_scene.gltf(filepath=os.environ['V0ID_OUTPUT_GLB'], export_format='GLB', export_apply=True, export_yup=True)\`.
+  * Convenções nativas Godot de colisão nos nomes de objetos Blender: sufixos \`-col\` (StaticBody trimesh), \`-colonly\` (colisor invisível), \`-convcol\` (convexo), \`-rigid\` (RigidBody3D), \`-noimp\` (ignorar importação).
+- Para exportar um \`.blend\` existente para o Godot, use \`blender_studio(action: "export_blend_to_glb", blendFile: "...")\`.`;
+}
+
+export function getGodotBlenderToolRuntime(projectRoot = '', projectId = 'v0id') {
+  const engineDir = resolveGameEngineDir(projectRoot);
+
+  const toolDefinitions = [
+    {
+      type: 'function',
+      function: {
+        name: 'godot_studio',
+        description: 'Operações nativas no Godot 4.3 integrado ao V0id: escanear projeto, inspecionar árvore .tscn, validar sintaxe/cena em modo headless (--check-only/--quit), abrir Editor ou rodar/ler logs do jogo.',
+        parameters: {
+          type: 'object',
+          properties: {
+            action: {
+              type: 'string',
+              enum: ['scan_workspace', 'inspect_scene', 'check_headless', 'open_editor', 'run_game', 'stop_game', 'logs'],
+              description: 'Ação a executar no Godot 4.3'
+            },
+            scenePath: { type: 'string', description: 'Caminho relativo da cena .tscn (ex: scenes/main.tscn)' },
+            scriptPath: { type: 'string', description: 'Caminho relativo do script .gd para check_headless (ex: scripts/player.gd)' }
+          },
+          required: ['action']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'blender_studio',
+        description: 'Operações nativas no Blender 4.x integrado ao V0id: status, executar script Python bpy headless seguro para gerar/editar e exportar .glb direto para assets/models/, exportar .blend -> .glb ou abrir no Blender GUI.',
+        parameters: {
+          type: 'object',
+          properties: {
+            action: {
+              type: 'string',
+              enum: ['status', 'run_bpy', 'export_blend_to_glb', 'open_gui'],
+              description: 'Ação a executar no Blender 4.x'
+            },
+            scriptCode: { type: 'string', description: 'Código Python bpy completo (para action="run_bpy"). Use os.environ["V0ID_OUTPUT_GLB"] no export_scene.gltf.' },
+            outputGlbName: { type: 'string', description: 'Nome base do .glb de saída em assets/models/ (ex: espada_cyber)' },
+            blendFile: { type: 'string', description: 'Caminho relativo de um .blend do projeto (opcional)' },
+            glbFile: { type: 'string', description: 'Caminho relativo de um .glb para abrir no Blender GUI' }
+          },
+          required: ['action']
+        }
+      }
+    }
+  ];
+
+  const toolHandlers = {
+    godot_studio: async (args = {}) => {
+      const targetDir = resolveGameEngineDir(args.projectRoot || engineDir);
+      const act = String(args.action || 'scan_workspace');
+
+      if (act === 'scan_workspace') {
+        const godot = findGodotPaths();
+        const ws = scanGameWorkspace(targetDir);
+        return JSON.stringify({ engineDir: targetDir, godot: { installed: godot.installed, source: godot.source }, workspace: ws }, null, 2);
+      }
+      if (act === 'inspect_scene') {
+        const abs = resolveInsideDir(targetDir, args.scenePath || 'scenes/main.tscn');
+        if (!abs || !fs.existsSync(abs)) return JSON.stringify({ ok: false, error: `Cena não encontrada: ${args.scenePath || 'scenes/main.tscn'}` });
+        const parsed = parseTscnScene(fs.readFileSync(abs, 'utf8'));
+        return JSON.stringify({ ok: true, scene: path.relative(targetDir, abs).replace(/\\/g, '/'), ...parsed }, null, 2);
+      }
+      if (act === 'check_headless') {
+        const chk = await checkGodotHeadless(targetDir, args.scriptPath || '');
+        return JSON.stringify(chk, null, 2);
+      }
+      if (act === 'open_editor') {
+        const opened = openGodotEditor(targetDir, args.scenePath || 'res://scenes/main.tscn');
+        return JSON.stringify({ ok: true, ...opened });
+      }
+      if (act === 'run_game') {
+        const run = runGodotGame(targetDir, projectId);
+        return JSON.stringify({ ok: true, pid: run.pid, running: run.running, logs: run.logs });
+      }
+      if (act === 'stop_game') {
+        return JSON.stringify({ ok: true, ...stopGodotGame(projectId) });
+      }
+      if (act === 'logs') {
+        return JSON.stringify({ ok: true, ...getGodotRunStatus(projectId) }, null, 2);
+      }
+      return JSON.stringify({ ok: false, error: `Ação godot_studio desconhecida: ${act}` });
+    },
+
+    blender_studio: async (args = {}) => {
+      const targetDir = resolveGameEngineDir(args.projectRoot || engineDir);
+      const act = String(args.action || 'status');
+
+      if (act === 'status') {
+        const bl = findBlenderPath();
+        const ws = scanGameWorkspace(targetDir);
+        return JSON.stringify({
+          blender: bl,
+          engineDir: targetDir,
+          blends: ws.blends,
+          models: ws.models
+        }, null, 2);
+      }
+      if (act === 'run_bpy') {
+        const res = await runBlenderHeadlessBpy({
+          scriptCode: args.scriptCode || '',
+          outputGlbName: args.outputGlbName || 'v0id_asset',
+          blendFile: args.blendFile || '',
+          engineDir: targetDir
+        });
+        return JSON.stringify(res, null, 2);
+      }
+      if (act === 'export_blend_to_glb') {
+        const bl = findBlenderPath();
+        if (!bl.installed) return JSON.stringify({ ok: false, error: 'Blender não encontrado.' });
+        const absBlend = resolveInsideDir(targetDir, args.blendFile || '');
+        if (!absBlend || !fs.existsSync(absBlend)) return JSON.stringify({ ok: false, error: `Arquivo .blend não encontrado: ${args.blendFile}` });
+        const slug = String(args.outputGlbName || path.basename(absBlend, path.extname(absBlend))).replace(/[^a-zA-Z0-9_-]+/g, '_');
+        const outDir = path.join(targetDir, 'assets', 'models');
+        fs.mkdirSync(outDir, { recursive: true });
+        const outGlb = path.join(outDir, `${slug}.glb`);
+        try {
+          const { stdout, stderr } = await execFileAsync(
+            bl.path,
+            ['--background', absBlend, '--python-exit-code', '1', '--python', BLENDER_PIPELINE_PATH, '--', '--output', outGlb, '--triangulate'],
+            { cwd: targetDir, timeout: 60_000, windowsHide: true }
+          );
+          const size = fs.existsSync(outGlb) ? fs.statSync(outGlb).size : 0;
+          return JSON.stringify({
+            ok: size > 0,
+            outputPath: path.relative(targetDir, outGlb).replace(/\\/g, '/'),
+            glbSize: size,
+            output: [stdout, stderr].filter(Boolean).join('\n').trim().slice(-2000)
+          }, null, 2);
+        } catch (err) {
+          return JSON.stringify({ ok: false, error: [err.stderr, err.stdout, err.message].filter(Boolean).join('\n').trim().slice(-2000) });
+        }
+      }
+      if (act === 'open_gui') {
+        const blendAbs = args.blendFile ? resolveInsideDir(targetDir, args.blendFile) : '';
+        const glbAbs = args.glbFile ? resolveInsideDir(targetDir, args.glbFile) : '';
+        const opened = openBlenderGui({ blendFile: blendAbs || undefined, glbFile: glbAbs || undefined });
+        return JSON.stringify({ ok: true, ...opened });
+      }
+      return JSON.stringify({ ok: false, error: `Ação blender_studio desconhecida: ${act}` });
+    }
+  };
+
+  return { toolDefinitions, toolHandlers, engineDir };
+}

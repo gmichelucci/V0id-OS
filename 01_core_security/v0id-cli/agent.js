@@ -11,6 +11,11 @@ import {
   getActiveMcpToolRuntime,
   getReaSpecialistPlaybook
 } from '../../02_plugins_automations_rules/mcp-gateway/mcp_client.js';
+import {
+  hasGodotBlenderIntent,
+  getGodotBlenderSpecialistPlaybook,
+  getGodotBlenderToolRuntime
+} from '../../04_studios_tools/game-studio/engine_runtime.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const V0ID_ROOT = path.resolve(__dirname, '..', '..');
@@ -156,6 +161,9 @@ export class V0idAgent {
     const reaPlanningHint = hasReaIntent(goalDescription)
       ? `\n\nCONTEXTO REA ATIVO: O V0id possui REA 6.8.0 (MCP) com Ghidra 12.1.4, JDK 21 e JADX 0.7.1 embutidos. Estruture as micro-tarefas usando o fluxo Evidence-first do REA (identificar alvo -> inspecionar summary/overview -> aprofundar via inspect_analysis_view/decompile -> fechar sessão com close_binary e documentar conclusões com Evidence IDs).`
       : '';
+    const gamePlanningHint = hasGodotBlenderIntent(goalDescription)
+      ? `\n\nCONTEXTO GODOT/BLENDER ATIVO: O V0id possui Godot 4.3 portátil e Blender 4.x integrados via tools \`godot_studio\` e \`blender_studio\`. Estruture micro-tarefas com: inspecionar workspace/cena (.tscn) -> criar/editar GDScript 2.0 ou gerar/exportar .glb via bpy -> validar sintaxe/cena com \`godot_studio(action: "check_headless")\` até 0 erros.`
+      : '';
 
     const prompt = `Você é o planejador mestre do V0id OS.
 Quebre o seguinte objetivo em uma lista de 3 a 6 micro-tarefas sequenciais e executáveis.
@@ -163,7 +171,7 @@ Responda EXCLUSIVAMENTE com um array JSON no formato:
 [
   { "step": 1, "prompt": "Descrição técnica da micro-tarefa 1 com ferramentas necessárias" },
   { "step": 2, "prompt": "Descrição técnica da micro-tarefa 2 com validação" }
-]${reaPlanningHint}
+]${reaPlanningHint}${gamePlanningHint}
 
 OBJETIVO:
 ${goalDescription}`;
@@ -222,15 +230,24 @@ ${goalDescription}`;
       let executedToolsCount = 0;
       const projRoot = this.db.getProjectRoot(this.activeProject) || undefined;
       const taskNeedsRea = hasReaIntent(task.self_prompt);
+      const taskNeedsGame = hasGodotBlenderIntent(task.self_prompt);
       if (taskNeedsRea) {
         await ensureReaConnected(this.db, projRoot);
       }
       const mcpRuntime = getActiveMcpToolRuntime(this.db);
-      const activeToolDefs = [...TOOL_DEFINITIONS, ...mcpRuntime.toolDefinitions];
-      const activeToolMap = { ...tools, ...mcpRuntime.toolHandlers };
-      const reaContextBlock = (taskNeedsRea && mcpRuntime.activeServers.some(s => s.id === 'rea-reverse-mcp'))
-        ? `\n\n${getReaSpecialistPlaybook()}\n`
-        : '';
+      const gameRuntime = taskNeedsGame
+        ? getGodotBlenderToolRuntime(projRoot || '', this.activeProject)
+        : { toolDefinitions: [], toolHandlers: {}, engineDir: '' };
+      const activeToolDefs = [...TOOL_DEFINITIONS, ...mcpRuntime.toolDefinitions, ...gameRuntime.toolDefinitions];
+      const activeToolMap = { ...tools, ...mcpRuntime.toolHandlers, ...gameRuntime.toolHandlers };
+      const specialistBlocks = [];
+      if (taskNeedsRea && mcpRuntime.activeServers.some(s => s.id === 'rea-reverse-mcp')) {
+        specialistBlocks.push(getReaSpecialistPlaybook());
+      }
+      if (taskNeedsGame) {
+        specialistBlocks.push(getGodotBlenderSpecialistPlaybook(gameRuntime.engineDir));
+      }
+      const reaContextBlock = specialistBlocks.length > 0 ? `\n\n${specialistBlocks.join('\n\n')}\n` : '';
 
       // Execute task with auto-correction & Anti-Ghost-Write (up to 3 attempts)
       for (let attempt = 1; attempt <= 3; attempt++) {
@@ -285,7 +302,7 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
           }
 
           // Strict write check: if task requires writing, read_file alone is NOT enough
-          const modifyingCalls = toolCalls.filter(c => ['write_file', 'apply_diff', 'run_command'].includes(c.tool));
+          const modifyingCalls = toolCalls.filter(c => ['write_file', 'apply_diff', 'run_command', 'blender_studio'].includes(c.tool));
           const requiresWrite = taskNeedsRea
             ? /write_file|crie|create|implemente|salve|grave/i.test(task.self_prompt)
             : /write_file|crie|create|build|implemente|\.tsx|\.ts|\.js|\.json|\.html|\.css/i.test(task.self_prompt);

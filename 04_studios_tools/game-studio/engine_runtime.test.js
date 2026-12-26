@@ -12,7 +12,12 @@ import {
   validateBpyScript,
   installGodotBridgePlugin,
   parseTscnScene,
-  scanGameWorkspace
+  scanGameWorkspace,
+  hasGodotBlenderIntent,
+  checkGodotHeadless,
+  runBlenderHeadlessBpy,
+  getGodotBlenderSpecialistPlaybook,
+  getGodotBlenderToolRuntime
 } from './engine_runtime.js';
 
 console.log('[ENGINE-TEST] Validating Godot 4.3 + Blender + 3D pipeline integration...');
@@ -118,6 +123,43 @@ script = ExtResource("1_abc")
   const magic = fs.readFileSync(outGlb).subarray(0, 4).toString('ascii');
   assert.strictEqual(magic, 'glTF', `Expected glTF binary magic, got: ${magic}`);
   console.log(`  OK Blender headless GLB smoke export (${stat.size} bytes, magic="${magic}")`);
+
+  // 5. Intrinsic Godot & Blender specialist runtime (intent, playbook, live headless check & bpy tool)
+  assert.strictEqual(hasGodotBlenderIntent('crie um CharacterBody3D em Godot com GDScript'), true);
+  assert.strictEqual(hasGodotBlenderIntent('modele uma espada low-poly no Blender e exporte .glb'), true);
+  assert.strictEqual(hasGodotBlenderIntent('/godot validar scenes/main.tscn'), true);
+  assert.strictEqual(hasGodotBlenderIntent('corrija o SQL de faturamento no Postgres'), false);
+
+  const gbPlaybook = getGodotBlenderSpecialistPlaybook(tmpDir);
+  assert(gbPlaybook.includes('godot_studio') && gbPlaybook.includes('blender_studio') && gbPlaybook.includes('Principled BSDF'));
+
+  // Godot 4.3 real headless validation: valid GDScript passes, broken GDScript fails with Parse Error
+  fs.writeFileSync(path.join(tmpDir, 'scripts', 'good.gd'), 'extends Node\nvar hp: int = 100\nfunc _ready() -> void:\n\tpass\n', 'utf8');
+  fs.writeFileSync(path.join(tmpDir, 'scripts', 'broken.gd'), 'extends Node\nfunc _ready() -> void:\n\tbroken(((\n', 'utf8');
+  const goodChk = await checkGodotHeadless(tmpDir, 'scripts/good.gd');
+  assert.strictEqual(goodChk.ok, true, `Valid GDScript must pass Godot headless check: ${goodChk.output}`);
+  const badChk = await checkGodotHeadless(tmpDir, 'scripts/broken.gd');
+  assert.strictEqual(badChk.ok, false, 'Broken GDScript MUST fail Godot headless check');
+  assert(/Parse Error|SCRIPT ERROR/i.test(badChk.output), `Expected Parse Error in Godot output, got: ${badChk.output}`);
+
+  // Intrinsic tools runtime (godot_studio + blender_studio)
+  const gbRt = getGodotBlenderToolRuntime(tmpDir, 'smoke');
+  assert.strictEqual(gbRt.toolDefinitions.length, 2);
+  const sceneInspect = JSON.parse(await gbRt.toolHandlers.godot_studio({ action: 'inspect_scene', scenePath: 'scenes/space.tscn' }));
+  assert.strictEqual(sceneInspect.ok, true);
+  assert.strictEqual(sceneInspect.nodes.length, 3);
+
+  const blockedBpy = await runBlenderHeadlessBpy({ scriptCode: 'import bpy, subprocess\nsubprocess.run(["calc"])', outputGlbName: 'evil', engineDir: tmpDir });
+  assert.strictEqual(blockedBpy.ok, false, 'Malicious bpy script must be blocked');
+
+  const bpyOut = JSON.parse(await gbRt.toolHandlers.blender_studio({
+    action: 'run_bpy',
+    outputGlbName: 'intrinsic_box',
+    scriptCode: cleanScript
+  }));
+  assert.strictEqual(bpyOut.ok, true, `blender_studio run_bpy failed: ${bpyOut.error}`);
+  assert.strictEqual(bpyOut.validGlbMagic, true, 'Generated GLB must have valid glTF binary header');
+  console.log(`  OK Intrinsic Godot 4.3 headless check (good=OK, broken=ParseError) & blender_studio run_bpy (${bpyOut.glbSize}B glTF) passed`);
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
