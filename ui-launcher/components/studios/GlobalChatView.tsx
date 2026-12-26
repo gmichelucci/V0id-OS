@@ -30,6 +30,7 @@ interface MessageItem {
   time: string;
   isGold?: boolean;
   toolResults?: any[];
+  specialists?: string[];
 }
 
 interface ProjectItem {
@@ -1022,6 +1023,7 @@ export default function GlobalChatView({
                       ...last,
                       sender: `${streamProvider} (${streamTier})`,
                       text: streamText,
+                      specialists: Array.isArray(dataObj.specialists) ? dataObj.specialists : [],
                       toolResults: dataObj.toolResults || []
                     };
                   }
@@ -1041,6 +1043,7 @@ export default function GlobalChatView({
             sender: `${data.provider} (${data.tier || 'Direct'})`,
             text: data.text,
             time: new Date().toLocaleTimeString(),
+            specialists: Array.isArray(data.specialists) ? data.specialists : [],
             toolResults: data.toolResults
           }]);
           loadAllSessions();
@@ -1949,6 +1952,31 @@ export default function GlobalChatView({
                           {m.isGold && (
                             <span className="text-[10px] text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">GOLD</span>
                           )}
+                          {(() => {
+                            const tags = new Set<string>(Array.isArray(m.specialists) ? m.specialists : []);
+                            if (Array.isArray(m.toolResults)) {
+                              for (const tr of m.toolResults) {
+                                const tn = String(tr?.tool || '');
+                                if (tn.startsWith('mcp__rea_reverse_mcp__')) tags.add('REA');
+                                else if (tn === 'godot_studio') tags.add('Godot');
+                                else if (tn === 'blender_studio') tags.add('Blender');
+                              }
+                            }
+                            return Array.from(tags).map(tag => (
+                              <span
+                                key={tag}
+                                className={`text-[10px] px-1.5 py-0.5 rounded border font-mono ${
+                                  tag === 'REA'
+                                    ? 'text-purple-300 bg-purple-500/15 border-purple-500/30'
+                                    : tag === 'Godot'
+                                      ? 'text-sky-300 bg-sky-500/15 border-sky-500/30'
+                                      : 'text-orange-300 bg-orange-500/15 border-orange-500/30'
+                                }`}
+                              >
+                                {tag === 'REA' ? '🔬 REA' : tag === 'Godot' ? '🎮 Godot' : '🎨 Blender'}
+                              </span>
+                            ));
+                          })()}
                           <div className="opacity-0 group-hover:opacity-100 transition flex items-center gap-2 ml-2">
                             <button type="button" onClick={() => copyToClipboard(m.text)} className="hover:text-white cursor-pointer">Copiar</button>
                             {isLastAssistant && !isThinking && (

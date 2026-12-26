@@ -425,14 +425,14 @@ const ROTATING_CANDIDATE_FILES = [
   '01_core_security/omni-router/router.js'
 ];
 
-function selectCandidateTargets(health, maxTargets = 2) {
+function selectCandidateTargets(health, maxTargets = 2, pendingFiles = new Set()) {
   const targets = [];
   const seen = new Set();
 
   // 1. Prioridade maxima: arquivos com achados reais no SAST
   for (const f of health.sast.findings) {
     const rel = String(f.file || '').replace(/\\/g, '/');
-    if (!rel || seen.has(rel)) continue;
+    if (!rel || seen.has(rel) || pendingFiles.has(rel)) continue;
     if (rel.startsWith('01_core_security/security-guard/') || rel === 'ui-launcher/middleware.ts') continue;
     const abs = path.join(V0ID_ROOT, rel);
     if (!fs.existsSync(abs)) continue;
@@ -449,7 +449,7 @@ function selectCandidateTargets(health, maxTargets = 2) {
   const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000);
   for (let offset = 0; offset < ROTATING_CANDIDATE_FILES.length && targets.length < maxTargets; offset++) {
     const rel = ROTATING_CANDIDATE_FILES[(dayOfYear + offset) % ROTATING_CANDIDATE_FILES.length];
-    if (seen.has(rel)) continue;
+    if (seen.has(rel) || pendingFiles.has(rel)) continue;
     const abs = path.join(V0ID_ROOT, rel);
     if (!fs.existsSync(abs)) continue;
     seen.add(rel);
@@ -471,8 +471,9 @@ async function runSelfImprovementProposals(runId, config, health, intel, router)
 
   logLine('🧬 [FASE 4/5] Auto-Melhora: sintetizando melhorias reais + executando V0id Security Gate...');
   const maxProposals = Math.max(1, Math.min(5, Number(config.maxProposalsPerRun || 3)));
-  const targets = selectCandidateTargets(health, maxProposals);
   const existingPending = nexus.getProposals(60).filter(p => p.status === 'PENDING_APPROVAL');
+  const pendingFiles = new Set(existingPending.map(p => String(p.target_file || '').replace(/\\/g, '/')));
+  const targets = selectCandidateTargets(health, maxProposals, pendingFiles);
 
   let created = 0;
   let blocked = 0;

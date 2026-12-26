@@ -217,6 +217,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const mcpRuntime = getActiveMcpToolRuntime(nexus);
     const reaConnected = mcpRuntime.activeServers.some((s: any) => s.id === 'rea-reverse-mcp');
     const gameRuntime = hasGameIntent ? getGodotBlenderToolRuntime(projectRoot || '', activeProj) : { toolDefinitions: [], toolHandlers: {}, engineDir: gameEngineDir };
+    const activeSpecialists: string[] = [];
+    if (reaConnected && hasReaTargetIntent) activeSpecialists.push('REA');
+    if (hasGameIntent) {
+      if (/\b(godot|gdscript|gdshader|characterbody|rigidbody|node[23]d|packedscene|tilemap)\b|\.(?:tscn|tres|gd|gdshader)\b|^\/godot\b/i.test(message) || recentTools.includes('godot_studio')) {
+        activeSpecialists.push('Godot');
+      }
+      if (/\b(blender|bpy|bmesh|principled\s+bsdf|rigging|armature|modelo\s+3d|geometry\s+nodes)\b|\.(?:blend|glb|gltf)\b|^\/blender\b/i.test(message) || recentTools.includes('blender_studio')) {
+        activeSpecialists.push('Blender');
+      }
+      if (!activeSpecialists.includes('Godot') && !activeSpecialists.includes('Blender')) {
+        activeSpecialists.push('Godot', 'Blender');
+      }
+    }
 
     const agent = new V0idAgent({ activeProject: activeProj });
 
@@ -763,6 +776,7 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
         provider: chosenProvider || 'OmniRoute Core',
         tier: chosenTier,
         model: chosenModel,
+        specialists: activeSpecialists,
         toolResults: allToolResults
       });
       return res.end();
@@ -774,6 +788,7 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
       provider: chosenProvider || 'OmniRoute Core',
       tier: chosenTier,
       model: chosenModel,
+      specialists: activeSpecialists,
       toolResults: allToolResults
     });
   } catch (err: any) {

@@ -30,8 +30,8 @@ const APPS: AppItem[] = [
     name: 'Chat Global',
     category: 'Controle',
     icon: '💬',
-    desc: 'Orquestrador ReAct autônomo com 15 ferramentas, visão e IA local.',
-    status: 'OmniRoute + IA Local (Ollama / LM Studio)',
+    desc: 'Orquestrador ReAct com IA Local embutida (Qwen3 8B) e especialistas REA, Godot e Blender.',
+    status: 'OmniRoute + Qwen3 8B + Jules',
     glowClass: 'glow-controle'
   },
   {
@@ -115,8 +115,8 @@ const APPS: AppItem[] = [
     name: 'Game Studio Engine',
     category: 'Estúdio',
     icon: '🎮',
-    desc: 'Godot 4 + C++ Scaffold, cena JSON/TSCN, Playtest 2D, Blender Headless e REA.',
-    status: 'Godot 4 + Blender + Playtest',
+    desc: 'Hub unificado Godot 4.3 portátil, Blender 4.x headless/3D e REA (Ghidra + JADX).',
+    status: 'Godot 4.3 + Blender + REA',
     glowClass: 'glow-estudio'
   },
   {

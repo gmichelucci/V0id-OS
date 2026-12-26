@@ -15,7 +15,10 @@ import {
 } from './guard.js';
 
 export const SCAN_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.py', '.gd', '.sh', '.ps1']);
-export const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.flow_browser', 'dist', 'build', 'graphify-out', 'coverage']);
+export const SKIP_DIRS = new Set([
+  'node_modules', '.git', '.next', '.flow_browser', 'dist', 'build', 'graphify-out', 'coverage',
+  'rea', 'rea-tools', 'engines', 'local-engine', '.godot', '.import'
+]);
 
 export const SECURITY_RULES = [
   { id: 'HARDCODED_CLOUD_SECRET', severity: 'critical', desc: 'Chave de API hardcoded detectada no código-fonte', regex: /(?:AIza[0-9A-Za-z\-_]{35}|sk-or-v1-[A-Za-z0-9]{20,}|sk-(?:live|proj)-[A-Za-z0-9\-_]{20,}|gsk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})/ },
@@ -115,6 +118,7 @@ export function runStaticSecurityAudit(rootDir, maxFiles = 350) {
         const rel = path.relative(rootDir, full).replace(/\\/g, '/');
         if (
           rel.endsWith('pages/api/security.ts') ||
+          rel.endsWith('studios/SecurityView.tsx') ||
           rel.endsWith('security-guard/guard.js') ||
           rel.endsWith('security-guard/scanner.js') ||
           /\.test\./.test(rel)

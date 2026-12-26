@@ -207,6 +207,7 @@ ${goalDescription}`;
     if (this.isRunning) return;
     this.isRunning = true;
     this.log(`[AUTOPILOT] Iniciando loop recursivo de auto-comando...`);
+    const goalStepHistory = new Map();
 
     while (this.isRunning) {
       const task = this.db.getNextPendingTask();
@@ -228,6 +229,11 @@ ${goalDescription}`;
       let success = false;
       let lastError = null;
       let executedToolsCount = 0;
+      const stepSummaries = [];
+      const prevSteps = goalStepHistory.get(task.goal_id) || [];
+      const priorContextBlock = prevSteps.length > 0
+        ? `\n\n[CONTEXTO DOS PASSOS ANTERIORES DESTE GOAL]:\n${prevSteps.slice(-4).join('\n')}\n`
+        : '';
       const projRoot = this.db.getProjectRoot(this.activeProject) || undefined;
       const taskNeedsRea = hasReaIntent(task.self_prompt);
       const taskNeedsGame = hasGodotBlenderIntent(task.self_prompt);
@@ -255,7 +261,7 @@ ${goalDescription}`;
           let taskPrompt;
           if (attempt === 1) {
             taskPrompt = `Execute a seguinte micro-tarefa técnica no V0id OS:
-${task.self_prompt}${reaContextBlock}
+${task.self_prompt}${priorContextBlock}${reaContextBlock}
 
 SISTEMA OPERACIONAL: Windows (PowerShell).
 REGRA MANDATÓRIA ANTI-GHOST-WRITE:
@@ -332,6 +338,7 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
             this.log(`[TOOL CALL] Executando ${call.tool}...`);
             const toolResult = await activeToolMap[call.tool]({ ...(call.args || {}), projectRoot: projRoot });
             this.log(`[TOOL RESULT] ${toolResult}`);
+            stepSummaries.push(`${call.tool}: ${String(toolResult || '').replace(/\s+/g, ' ').slice(0, 180)}`);
             executedToolsCount++;
           }
 
@@ -347,6 +354,9 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
 
       // Checkpoint Enforcement: Can ONLY be marked DONE if tools were actually executed!
       if (success && executedToolsCount > 0) {
+        const list = goalStepHistory.get(task.goal_id) || [];
+        list.push(`- Passo ${task.step_order} (${task.self_prompt.slice(0, 90)}): ${stepSummaries.slice(-2).join(' | ')}`);
+        goalStepHistory.set(task.goal_id, list.slice(-5));
         this.db.updateTaskStatus(task.id, 'DONE', {
           completedAt: new Date().toISOString(),
           toolsExecuted: executedToolsCount
