@@ -495,16 +495,23 @@ export class NexusDB {
 
   getChatMessages(projectId = 'global', sessionId = null, limit = 100) {
     const normProj = (projectId || 'global').toLowerCase();
-    let inner = 'SELECT id, project_id, session_id, sender, text, provider, tier, model, tool_results, is_gold, created_at FROM chat_messages WHERE LOWER(project_id) = ? AND LENGTH(TRIM(text)) > 0';
-    const params = [normProj];
-    if (sessionId) {
-      inner += ' AND session_id = ?';
-      params.push(sessionId);
-    }
-    inner += ' ORDER BY id DESC LIMIT ?';
-    params.push(limit);
-
-    const rows = this.db.prepare(`SELECT * FROM (${inner}) ORDER BY id ASC`).all(...params);
+    const rows = sessionId
+      ? this.db.prepare(`
+          SELECT * FROM (
+            SELECT id, project_id, session_id, sender, text, provider, tier, model, tool_results, is_gold, created_at
+            FROM chat_messages
+            WHERE LOWER(project_id) = ? AND LENGTH(TRIM(text)) > 0 AND session_id = ?
+            ORDER BY id DESC LIMIT ?
+          ) ORDER BY id ASC
+        `).all(normProj, sessionId, limit)
+      : this.db.prepare(`
+          SELECT * FROM (
+            SELECT id, project_id, session_id, sender, text, provider, tier, model, tool_results, is_gold, created_at
+            FROM chat_messages
+            WHERE LOWER(project_id) = ? AND LENGTH(TRIM(text)) > 0
+            ORDER BY id DESC LIMIT ?
+          ) ORDER BY id ASC
+        `).all(normProj, limit);
     return rows.map(r => ({
       ...r,
       tool_results: r.tool_results ? JSON.parse(r.tool_results) : []
@@ -645,20 +652,17 @@ export class NexusDB {
   }
 
   getResearchItemsFiltered({ excludeTags = ['autoforge', 'pncp'], projectId = null, limit = 100 } = {}) {
-    const clauses = [];
-    const params = [];
-    for (const tag of excludeTags) {
-      clauses.push("COALESCE(tags, '') NOT LIKE ?");
-      params.push(`%${tag}%`);
-    }
     const norm = projectId ? String(projectId).toLowerCase().trim() : '';
-    if (norm && norm !== 'global' && norm !== 'geral') {
-      clauses.push("LOWER(COALESCE(project_id, 'global')) = ?");
-      params.push(norm);
-    }
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    params.push(limit);
-    return this.db.prepare(`SELECT * FROM research_items ${where} ORDER BY created_at DESC LIMIT ?`).all(...params);
+    const scoped = Boolean(norm && norm !== 'global' && norm !== 'geral');
+    const fetchCap = Math.max(limit * 4, 250);
+    const rows = scoped
+      ? this.db.prepare("SELECT * FROM research_items WHERE LOWER(COALESCE(project_id, 'global')) = ? ORDER BY created_at DESC LIMIT ?").all(norm, fetchCap)
+      : this.db.prepare('SELECT * FROM research_items ORDER BY created_at DESC LIMIT ?').all(fetchCap);
+    const blocked = (excludeTags || []).map(t => String(t).toLowerCase()).filter(Boolean);
+    return rows.filter(r => {
+      const tagStr = String(r.tags || '').toLowerCase();
+      return !blocked.some(b => tagStr.includes(b));
+    }).slice(0, limit);
   }
 
   clearHibernations() {
@@ -853,18 +857,27 @@ export class NexusDB {
   }
 
   updateProposal(id, fields = {}) {
-    const allowed = ['status', 'security_status', 'security_score', 'security_report_json', 'backup_content', 'validation_output', 'applied_at'];
-    const sets = [];
-    const vals = [];
-    for (const k of allowed) {
-      if (Object.prototype.hasOwnProperty.call(fields, k)) {
-        sets.push(`${k} = ?`);
-        vals.push(k === 'security_report_json' && typeof fields[k] !== 'string' ? JSON.stringify(fields[k]) : fields[k]);
-      }
-    }
-    if (sets.length === 0) return this.getProposal(id);
-    vals.push(id);
-    this.db.prepare(`UPDATE improvement_proposals SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
+    const cur = this.getProposal(id);
+    if (!cur) return null;
+    const has = (k) => Object.prototype.hasOwnProperty.call(fields, k);
+    const secReport = has('security_report_json')
+      ? (typeof fields.security_report_json === 'string' ? fields.security_report_json : JSON.stringify(fields.security_report_json))
+      : cur.security_report_json;
+    this.db.prepare(`
+      UPDATE improvement_proposals
+      SET status = ?, security_status = ?, security_score = ?, security_report_json = ?,
+          backup_content = ?, validation_output = ?, applied_at = ?
+      WHERE id = ?
+    `).run(
+      has('status') ? fields.status : cur.status,
+      has('security_status') ? fields.security_status : cur.security_status,
+      has('security_score') ? fields.security_score : cur.security_score,
+      secReport,
+      has('backup_content') ? fields.backup_content : cur.backup_content,
+      has('validation_output') ? fields.validation_output : cur.validation_output,
+      has('applied_at') ? fields.applied_at : cur.applied_at,
+      id
+    );
     return this.getProposal(id);
   }
 

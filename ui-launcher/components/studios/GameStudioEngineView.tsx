@@ -116,6 +116,7 @@ export default function GameStudioEngineView({
   const [reaTarget, setReaTarget] = useState('');
   const [reaOutput, setReaOutput] = useState('Aguardando comando REA...');
   const [isReaRunning, setIsReaRunning] = useState(false);
+  const [isReaSyncing, setIsReaSyncing] = useState(false);
 
   // Chat & Toast
   const [inputVal, setInputVal] = useState('');
@@ -409,6 +410,22 @@ export default function GameStudioEngineView({
     }
   };
 
+  const handleSyncRea = async () => {
+    setIsReaSyncing(true);
+    setReaOutput('Sincronizando fork gmichelucci/rea (git pull --ff-only + npm run compile)...');
+    try {
+      const res = await fetch('/api/rea?action=sync', { method: 'POST' });
+      const data = await res.json();
+      setReaOutput(data.output || 'Sincronização finalizada.');
+      if (data.version) setReaVersion(data.version);
+      showToast(data.success ? `Fork REA atualizado (${data.version || reaVersion})!` : 'Falha ao sincronizar fork REA.');
+    } catch (e: any) {
+      setReaOutput(`Erro ao sincronizar fork REA: ${e.message}`);
+    } finally {
+      setIsReaSyncing(false);
+    }
+  };
+
   const handleRunRea = async () => {
     setIsReaRunning(true);
     try {
@@ -490,7 +507,7 @@ export default function GameStudioEngineView({
       </div>
 
       {/* 3 Colunas Reais */}
-      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden min-h-0">
         {/* COLUNA 1: EXPLORER REAL GODOT + BLENDER */}
         <div className="w-full lg:w-64 max-h-52 lg:max-h-none border-b lg:border-b-0 lg:border-r border-[#181826] bg-[#05050b] p-3 flex flex-col overflow-y-auto flex-shrink-0 space-y-3">
           <div className="text-[10px] font-mono text-gray-500 break-all pb-2 border-b border-[#161624]" title={engineDir}>
@@ -618,7 +635,7 @@ export default function GameStudioEngineView({
         </div>
 
         {/* COLUNA 2: CENTRO — GODOT REAL / 3D & BLENDER / REA */}
-        <div className="flex-1 flex flex-col overflow-hidden min-h-0 bg-[#04040a]">
+        <div className="flex-1 flex flex-col overflow-hidden min-h-[380px] lg:min-h-0 bg-[#04040a]">
           {/* TAB 1: GODOT 4.3 REAL */}
           {activeTab === 'godot' && (
             <div className="flex-1 flex flex-col overflow-hidden p-4 gap-3">
@@ -910,8 +927,16 @@ export default function GameStudioEngineView({
                     placeholder="Caminho relativo no projeto (ex: project.godot)"
                     className="flex-1 bg-[#05050a] border border-[#222236] rounded-xl px-3 py-1.5 text-xs font-mono text-white outline-none"
                   />
-                  <button onClick={handleRunRea} disabled={isReaRunning} className="bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-bold px-4 py-1.5 rounded-xl cursor-pointer">
+                  <button onClick={handleRunRea} disabled={isReaRunning || isReaSyncing} className="bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-bold px-4 py-1.5 rounded-xl cursor-pointer">
                     {isReaRunning ? 'Analisando...' : 'Executar REA'}
+                  </button>
+                  <button
+                    onClick={handleSyncRea}
+                    disabled={isReaRunning || isReaSyncing}
+                    title="Atualizar e recompilar o fork local gmichelucci/rea preservando os controles nativos Windows"
+                    className="bg-[#161628] hover:bg-[#22223c] disabled:opacity-50 text-purple-200 border border-purple-700/40 text-xs font-bold px-3 py-1.5 rounded-xl cursor-pointer"
+                  >
+                    {isReaSyncing ? '⏳ Sync...' : '🔄 Sync Fork'}
                   </button>
                 </div>
               </div>

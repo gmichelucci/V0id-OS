@@ -74,6 +74,9 @@ const SLASH_COMMANDS = [
   { cmd: '/repo', desc: 'Mostrar pasta física e status do workspace', icon: '📁' },
   { cmd: '/mcp', desc: 'Abrir Gateway de Plugins & Servidores MCP', icon: '🔌' },
   { cmd: '/jules', desc: 'Delegar tarefa assíncrona / PR ao Google Jules', icon: '☁️' },
+  { cmd: '/rea', desc: 'Ativar especialista REA (Ghidra/JADX/Binários)', icon: '🔬' },
+  { cmd: '/godot', desc: 'Ativar especialista Godot 4.3 (GDScript/.tscn/headless)', icon: '🎮' },
+  { cmd: '/blender', desc: 'Ativar especialista Blender 4.x (bpy/.blend/.glb)', icon: '🎨' },
   { cmd: '/goal', desc: 'Enviar tarefa longa para execução no Autopilot', icon: '🚀' }
 ];
 
@@ -105,6 +108,8 @@ function formatToolBadge(t: any): string {
   if (toolName === 'generate_image') return `${toolName} -> ${String(t.args?.prompt || 'imagem').slice(0, 42)}`;
   if (toolName === 'attach_image') return `visão -> ${t.args?.name || 'imagem'}`;
   if (toolName === 'attach_file') return `anexo -> ${t.args?.name || 'arquivo'} (${formatFileSize(t.args?.size || 0)})`;
+  if (toolName === 'godot_studio') return `🎮 Godot -> ${t.args?.action || 'scan'}${t.args?.scriptPath || t.args?.scenePath ? ` (${t.args.scriptPath || t.args.scenePath})` : ''}`;
+  if (toolName === 'blender_studio') return `🎨 Blender -> ${t.args?.action || 'status'}${t.args?.outputGlbName ? ` (${t.args.outputGlbName}.glb)` : ''}`;
   if (toolName.startsWith('mcp__')) {
     const parts = toolName.split('__');
     return `🔌 MCP ${parts[1] || 'srv'} -> ${parts.slice(2).join('_') || toolName}`;
@@ -204,6 +209,7 @@ export default function GlobalChatView({
   // Diffs, Terminal, Jules & Live Tools
   const [diffModalOpen, setDiffModalOpen] = useState(false);
   const [julesOpen, setJulesOpen] = useState(false);
+  const [hibernations, setHibernations] = useState<Array<{ provider: string; hibernating_until?: number }>>([]);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [liveToolSteps, setLiveToolSteps] = useState<Array<{
     tool: string;
@@ -317,7 +323,26 @@ export default function GlobalChatView({
         }
       })
       .catch(() => {});
+    fetch('/api/projects?action=omniroute_metrics')
+      .then(r => r.json())
+      .then(d => {
+        if (d.success && Array.isArray(d.hibernations)) {
+          setHibernations(d.hibernations);
+        }
+      })
+      .catch(() => {});
   }, [activeView]);
+
+  const handleWakeProviders = async () => {
+    try {
+      const res = await fetch('/api/system?action=clear_hibernations', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        setHibernations([]);
+        showToast('Provedores em cooldown reativados!');
+      }
+    } catch {}
+  };
   const lastUserAttachmentsRef = useRef<AttachedFile[]>([]);
 
   const toggleSwitch = (key: keyof typeof DEFAULT_TOGGLES) => {
@@ -1796,27 +1821,38 @@ export default function GlobalChatView({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                {hibernations.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleWakeProviders}
+                    title={`Provedores em cooldown (429): ${hibernations.map(h => h.provider).join(', ')} — clique para acordar`}
+                    className="flex text-[11px] px-2 py-1 rounded-lg transition items-center gap-1 cursor-pointer border bg-amber-950/50 hover:bg-amber-900/60 text-amber-300 border-amber-600/40 font-mono"
+                  >
+                    <span>⏳</span>
+                    <span className="hidden sm:inline">{hibernations.length} cooldown</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setJulesOpen(true)}
                   title="Delegar tarefa assíncrona ou Pull Request ao Google Jules"
-                  className="hidden md:flex text-xs px-2.5 py-1 rounded-lg transition items-center gap-1 cursor-pointer border bg-indigo-950/50 hover:bg-indigo-900/60 text-indigo-300 border-indigo-700/50"
+                  className="flex text-xs px-2 py-1 rounded-lg transition items-center gap-1 cursor-pointer border bg-indigo-950/50 hover:bg-indigo-900/60 text-indigo-300 border-indigo-700/50"
                 >
                   <span>☁️</span>
-                  <span className="font-mono text-[11px]">Jules</span>
+                  <span className="hidden sm:inline font-mono text-[11px]">Jules</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => { setActiveView('customizations'); setCustomTab('plugins'); }}
                   title="Abrir Gateway MCP & Plugins"
-                  className={`hidden md:flex text-xs px-2.5 py-1 rounded-lg transition items-center gap-1 cursor-pointer border ${
+                  className={`flex text-xs px-2 py-1 rounded-lg transition items-center gap-1 cursor-pointer border ${
                     mcpSummary.connectedServers > 0
                       ? 'bg-emerald-950/50 text-emerald-300 border-emerald-700/50'
                       : 'bg-white/[0.04] hover:bg-white/[0.08] text-gray-300 border-white/[0.08]'
                   }`}
                 >
                   <span>🔌</span>
-                  <span className="font-mono text-[11px]">
+                  <span className="hidden sm:inline font-mono text-[11px]">
                     {mcpSummary.connectedServers > 0 ? `MCP (${mcpSummary.liveMcpToolCount})` : 'MCP'}
                   </span>
                 </button>

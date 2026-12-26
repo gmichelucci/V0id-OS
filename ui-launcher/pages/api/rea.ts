@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { execFile, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
-import { V0ID_ROOT, getGuardModule, resolveProjectDir, safeResolve } from '../../lib/v0idServer';
+import { V0ID_ROOT, getGuardModule, getMcpClientModule, getToolsModule, resolveProjectDir, safeResolve } from '../../lib/v0idServer';
 
 const ALLOWED_REA_COMMANDS = new Set([
   'doctor',
@@ -19,8 +19,9 @@ const ALLOWED_REA_COMMANDS = new Set([
 
 const NO_TARGET_COMMANDS = new Set(['doctor', 'providers', 'capabilities', '--help', '--version']);
 
-const LOCAL_REA_SCRIPT = path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea', 'scripts', 'rea.mjs');
-const LOCAL_REA_DIST = path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea', 'dist', 'cli-runtime', 'cli.js');
+const LOCAL_REA_DIR = path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea');
+const LOCAL_REA_SCRIPT = path.join(LOCAL_REA_DIR, 'scripts', 'rea.mjs');
+const LOCAL_REA_DIST = path.join(LOCAL_REA_DIR, 'dist', 'mcp', 'main.js');
 const LOCAL_REA_TOOLS_DIR = path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea-tools');
 
 function buildReaEnv(): NodeJS.ProcessEnv {
@@ -161,6 +162,46 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       });
     });
     return;
+  }
+
+  // 3. SINCRONIZAR FORK LOCAL gmichelucci/rea (git pull --ff-only + npm run compile, preservando native/windows/build)
+  if (req.method === 'POST' && action === 'sync') {
+    if (!fs.existsSync(path.join(LOCAL_REA_DIR, '.git'))) {
+      return res.status(404).json({ success: false, output: 'Clone local de gmichelucci/rea não encontrado em mcp-gateway/rea/.' });
+    }
+    const { ensureGitInPath } = await getToolsModule();
+    ensureGitInPath();
+    const runStep = (bin: string, args: string[], timeoutMs = 120000) => new Promise<{ ok: boolean; out: string }>((resolve) => {
+      execFile(bin, args, { cwd: LOCAL_REA_DIR, timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
+        resolve({ ok: !err, out: [stdout, stderr, err?.message].filter(Boolean).join('\n').trim() });
+      });
+    });
+
+    const pullRes = await runStep('git', ['pull', '--ff-only', 'origin', 'main'], 45000);
+    if (!pullRes.ok) {
+      return res.status(200).json({ success: false, output: `[git pull falhou]\n${pullRes.out}` });
+    }
+
+    const npmCliJs = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    const compileRes = fs.existsSync(npmCliJs)
+      ? await runStep(process.execPath, [npmCliJs, 'run', 'compile'], 180000)
+      : await runStep('npm', ['run', 'compile'], 180000);
+
+    try {
+      const { disconnectMcpServer } = await getMcpClientModule();
+      disconnectMcpServer('rea-reverse-mcp');
+    } catch {}
+
+    const verRes = await runStep(process.execPath, [LOCAL_REA_SCRIPT, '--version'], 15000);
+    return res.status(200).json({
+      success: compileRes.ok,
+      version: verRes.ok ? verRes.out.trim() : null,
+      output: [
+        `=== git pull --ff-only origin main ===\n${pullRes.out || 'Already up to date.'}`,
+        `=== npm run compile ===\n${compileRes.out || 'Compilado com sucesso.'}`,
+        verRes.ok ? `=== versão ativa ===\nrea ${verRes.out.trim()} (servidor MCP reiniciado sob demanda)` : ''
+      ].filter(Boolean).join('\n\n')
+    });
   }
 
   return res.status(400).json({ error: 'Ação REA não suportada.' });
