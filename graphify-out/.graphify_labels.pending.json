@@ -41,7 +41,10 @@
   "39": "guard.test.js",
   "40": "redactSecrets",
   "41": "scanner.js",
-  "42": "V0idAgent",
+  "42": "agent.test.js",
   "43": ".getDailyConfig",
-  "44": ".getProposal"
+  "44": ".getProposal",
+  "45": "V0idWSServer",
+  "46": "generate_multi_res_icon.mjs",
+  "47": "flow_client.js"
 }

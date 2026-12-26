@@ -9,12 +9,21 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import {
   analyzeCommand,
   redactSecrets,
   scanUntrustedContent
 } from '../../01_core_security/security-guard/guard.js';
+
+const __mcpDir = path.dirname(fileURLToPath(import.meta.url));
+const V0ID_ROOT_DIR = path.resolve(__mcpDir, '..', '..');
+
+function expandV0idVars(val) {
+  if (typeof val !== 'string') return val;
+  return val.replace(/\$\{V0ID_ROOT\}/g, V0ID_ROOT_DIR);
+}
 
 const clients = (globalThis.__v0idMcpClients ??= new Map());
 
@@ -146,14 +155,14 @@ export function validateMcpConfig(cfg) {
     if (FORBIDDEN_MCP_BINS.has(baseBin)) {
       return { ok: false, reason: `Interpretador de shell bloqueado pelo Security Guard: ${baseBin}` };
     }
-    const args = Array.isArray(cfg.args) ? cfg.args.map(a => String(a)) : [];
+    const args = Array.isArray(cfg.args) ? cfg.args.map(a => expandV0idVars(String(a))) : [];
     const joined = [command, ...args].join(' ');
     const verdict = analyzeCommand(joined);
     if (verdict.verdict === 'block') {
       return { ok: false, reason: `Comando MCP bloqueado pelo Firewall [${verdict.ruleId}]: ${verdict.reason}` };
     }
     const env = cfg.env && typeof cfg.env === 'object' ? cfg.env : {};
-    return { ok: true, transport: 'stdio', command, args, env, cwd: cfg.cwd || undefined };
+    return { ok: true, transport: 'stdio', command: expandV0idVars(command), args, env, cwd: cfg.cwd ? expandV0idVars(cfg.cwd) : undefined };
   }
 
   return { ok: false, reason: 'Este plugin não define um servidor MCP executável (informe command+args ou url).' };
@@ -653,6 +662,72 @@ export function getActiveMcpToolRuntime(nexus) {
 
     const srvSlug = sanitizeToolIdPart(pluginId);
     activeServers.push({ id: pluginId, name: conn.name, toolCount: conn.tools.length });
+
+    // Servidores gigantes (ex: REA com 230 tools) usam 2 meta-tools (list + call) para não estourar limite de tools/tokens do LLM
+    if (conn.tools.length > 25) {
+      const listName = `mcp__${srvSlug}__list_tools`;
+      const callName = `mcp__${srvSlug}__call_tool`;
+
+      toolDefinitions.push({
+        type: 'function',
+        function: {
+          name: listName,
+          description: `[MCP ${conn.name} — ${conn.tools.length} tools] Lista ou filtra por palavra-chave as ferramentas disponíveis neste servidor MCP e seus parâmetros.`,
+          parameters: {
+            type: 'object',
+            properties: {
+              query: { type: 'string', description: 'Filtro opcional (ex: binary, wasm, javascript, decompile, adb, web)' }
+            },
+            required: []
+          }
+        }
+      });
+
+      toolDefinitions.push({
+        type: 'function',
+        function: {
+          name: callName,
+          description: `[MCP ${conn.name}] Executa qualquer uma das ${conn.tools.length} ferramentas deste servidor MCP pelo nome exato retornado por ${listName}.`,
+          parameters: {
+            type: 'object',
+            properties: {
+              toolName: { type: 'string', description: 'Nome exato da tool MCP' },
+              arguments: { type: 'object', description: 'Objeto JSON de argumentos da tool' }
+            },
+            required: ['toolName']
+          }
+        }
+      });
+
+      toolHandlers[listName] = async (callArgs = {}) => {
+        const q = String(callArgs.query || '').toLowerCase().trim();
+        const matches = q
+          ? conn.tools.filter(t => `${t.name} ${t.description || ''}`.toLowerCase().includes(q))
+          : conn.tools;
+        const slice = matches.slice(0, 30);
+        return JSON.stringify({
+          server: conn.name,
+          totalTools: conn.tools.length,
+          matched: matches.length,
+          showing: slice.length,
+          tools: slice.map(t => ({
+            name: t.name,
+            description: String(t.description || '').slice(0, 160),
+            required: t.inputSchema?.required || [],
+            properties: Object.keys(t.inputSchema?.properties || {})
+          }))
+        }, null, 2);
+      };
+
+      toolHandlers[callName] = async (callArgs = {}) => {
+        const target = String(callArgs.toolName || '').trim();
+        if (!target) return '[MCP ERRO] Informe toolName.';
+        const argsObj = callArgs.arguments && typeof callArgs.arguments === 'object' ? callArgs.arguments : {};
+        const res = await conn.callTool(target, argsObj);
+        return res.isError ? `[MCP ERRO] ${res.text}` : res.text;
+      };
+      continue;
+    }
 
     for (const tool of conn.tools) {
       if (!tool?.name) continue;

@@ -1,12 +1,12 @@
-# Graph Report - V0id  (2026-12-23)
+# Graph Report - V0id  (2026-12-26)
 
 ## Corpus Check
-- 99 files · ~221,178 words
+- 99 files · ~221,782 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 21 file(s) not represented in the graph (top: .bat 6, (none) 4, .ico 3)
 
 ## Summary
-- 880 nodes · 1764 edges · 45 communities (30 shown, 15 thin omitted)
+- 888 nodes · 1774 edges · 48 communities (34 shown, 14 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 16 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
@@ -47,12 +47,15 @@
 - guard.test.js
 - redactSecrets
 - scanner.js
-- V0idAgent
+- agent.test.js
+- V0idWSServer
+- generate_multi_res_icon.mjs
+- flow_client.js
 
 ## God Nodes (most connected - your core abstractions)
 1. `NexusDB` - 72 edges
-2. `react` - 28 edges
-3. `🌑 V0ID OS — LOG DE EVOLUÇÃO AUTÔNOMA E AUTO-CURA` - 27 edges
+2. `🌑 V0ID OS — LOG DE EVOLUÇÃO AUTÔNOMA E AUTO-CURA` - 29 edges
+3. `react` - 28 edges
 4. `getNexus()` - 25 edges
 5. `resolveProjectDir()` - 24 edges
 6. `MarkdownRenderer()` - 20 edges
@@ -70,13 +73,13 @@
   02_plugins_automations_rules/mcp-gateway/mcp_client.js → 01_core_security/security-guard/guard.js
 - `runScheduledFlows()` --calls--> `analyzeCommand()`  [EXTRACTED]
   v0id_daily_routine.mjs → 01_core_security/security-guard/guard.js
-- `formatMcpToolOutput()` --calls--> `redactSecrets()`  [EXTRACTED]
-  02_plugins_automations_rules/mcp-gateway/mcp_client.js → 01_core_security/security-guard/guard.js
+- `logLine()` --calls--> `redactSecrets()`  [EXTRACTED]
+  v0id_daily_routine.mjs → 01_core_security/security-guard/guard.js
 
 ## Import Cycles
 - None detected.
 
-## Communities (45 total, 15 thin omitted)
+## Communities (48 total, 14 thin omitted)
 
 ### Community 0 - "CodeGameStudioView.tsx"
 Cohesion: 0.24
@@ -87,8 +90,8 @@ Cohesion: 0.13
 Nodes (19): BlackHoleIcon(), BlackHoleIconProps, AutomationsView(), CheckpointItem, DailyConfig, DailyRunItem, PersistedFlow, ProposalItem (+11 more)
 
 ### Community 3 - "index.js"
-Cohesion: 0.06
-Nodes (48): CANONICAL_ENV_PATH, __dirname, loadEnv(), mergeEnvContent(), parseEnvContent(), reloadEnv(), __dirname, Gatekeeper (+40 more)
+Cohesion: 0.05
+Nodes (50): CANONICAL_ENV_PATH, __dirname, loadEnv(), mergeEnvContent(), parseEnvContent(), reloadEnv(), __dirname, Gatekeeper (+42 more)
 
 ### Community 4 - "package.json"
 Cohesion: 0.10
@@ -96,7 +99,7 @@ Nodes (19): bin, v0id, dependencies, ws, description, name, scripts, capture (+1
 
 ### Community 5 - "v0idServer.ts"
 Cohesion: 0.06
-Nodes (87): next, DAILY_LOG_FILE, DAILY_PID_FILE, ensureInAppCronTicker(), execFileAsync, getWindowsDailyTaskStatus(), isDailyRoutineRunning(), isFlowDue() (+79 more)
+Nodes (90): next, DAILY_LOG_FILE, DAILY_PID_FILE, ensureInAppCronTicker(), execFileAsync, getWindowsDailyTaskStatus(), isDailyRoutineRunning(), isFlowDue() (+82 more)
 
 ### Community 6 - "🌑 V0ID OS — BLUEPRINT MESTRE & ESPECIFICAÇÃO OFICIAL (v4.0 FINAL)"
 Cohesion: 0.22
@@ -108,7 +111,7 @@ Nodes (8): 1. COMO O V0ID FUNCIONA (RESUMO EXECUTIVO EM 5 PASSOS), 2. DIAGRAMA G
 
 ### Community 8 - "🌑 V0ID OS"
 Cohesion: 0.07
-Nodes (27): [CICLO DE AUDITORIA] 2026-10-26T02:37:26.445Z, [CICLO DE AUDITORIA] 2026-10-26T02:55:06.270Z, [CICLO DE AUDITORIA] 2026-10-26T02:55:52.445Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:09:59.521Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:17:49.491Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:23:42.644Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:26:12.239Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:27:57.041Z (+19 more)
+Nodes (29): [CICLO DE AUDITORIA] 2026-10-26T02:37:26.445Z, [CICLO DE AUDITORIA] 2026-10-26T02:55:06.270Z, [CICLO DE AUDITORIA] 2026-10-26T02:55:52.445Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:09:59.521Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:17:49.491Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:23:42.644Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:26:12.239Z, [CICLO DE EVOLUÇÃO CONTÍNUA] 2026-10-26T06:27:57.041Z (+21 more)
 
 ### Community 9 - "ui-launcher/package.json"
 Cohesion: 0.06
@@ -147,16 +150,16 @@ Cohesion: 0.27
 Nodes (8): JulesActivity, JulesDrawer(), JulesSession, JulesSource, sessionShortId(), STATE_STYLE, GitCmd, RepositoryView()
 
 ### Community 25 - "mcp_client.js"
-Cohesion: 0.09
-Nodes (20): BLOCKED_META_HOSTS, callMcpTool(), connectMcpServer(), disconnectMcpServer(), FORBIDDEN_MCP_BINS, formatMcpToolOutput(), getActiveMcpToolRuntime(), getMcpStatuses() (+12 more)
+Cohesion: 0.08
+Nodes (22): BLOCKED_META_HOSTS, callMcpTool(), connectMcpServer(), disconnectMcpServer(), expandV0idVars(), FORBIDDEN_MCP_BINS, getActiveMcpToolRuntime(), getMcpStatuses() (+14 more)
 
 ### Community 26 - "tools.js"
-Cohesion: 0.05
-Nodes (35): __dirname, EDGE_PATHS, flowBridge, PROFILE_DIR, ROOT_DIR, snapDir, snapsBefore, testNexus (+27 more)
+Cohesion: 0.15
+Nodes (12): BROWSER_PATHS, createSnapshot(), execFileAsync, getActiveProjectRoot(), listSnapshots(), recordSnapshotAfter(), resolveV0idPath(), rollbackSnapshot() (+4 more)
 
 ### Community 27 - "v0id_daily_routine.mjs"
-Cohesion: 0.16
-Nodes (23): scanUntrustedContent(), evaluateSecurityPosture(), runNpmAudit(), acquireLock(), args, buildUnifiedDiff(), checkJsSyntaxInTemp(), __dirname (+15 more)
+Cohesion: 0.17
+Nodes (22): evaluateSecurityPosture(), runNpmAudit(), acquireLock(), args, buildUnifiedDiff(), checkJsSyntaxInTemp(), __dirname, EVOLUTION_LOG (+14 more)
 
 ### Community 29 - "react"
 Cohesion: 0.14
@@ -191,32 +194,48 @@ Cohesion: 0.12
 Nodes (16): analyzeCommand(), decodeEncodedPowerShell(), blockedCmds, blockedUrls, decoded, editedMasked, encodedShutdown, envRead (+8 more)
 
 ### Community 40 - "redactSecrets"
-Cohesion: 0.32
-Nodes (11): approveJulesPlan(), createJulesSession(), getJulesSession(), JULES_API_BASE, julesFetch(), listJulesActivities(), listJulesSessions(), listJulesSources() (+3 more)
+Cohesion: 0.28
+Nodes (13): approveJulesPlan(), createJulesSession(), getJulesSession(), JULES_API_BASE, julesFetch(), listJulesActivities(), listJulesSessions(), listJulesSources() (+5 more)
 
 ### Community 41 - "scanner.js"
 Cohesion: 0.21
 Nodes (11): evaluateProposalSecurity(), GUARDRAIL_SYMBOLS, PATCH_EXTRA_BLOCK_RULES, PROTECTED_SECURITY_FILES, runStaticSecurityAudit(), SCAN_EXTS, scanCodeContent(), SECURITY_RULES (+3 more)
 
+### Community 42 - "agent.test.js"
+Cohesion: 0.22
+Nodes (7): snapDir, snapsBefore, testNexus, tmpRoot, compressOutput(), DANGEROUS_CMD, pruneOldScreenshots()
+
+### Community 45 - "V0idWSServer"
+Cohesion: 0.28
+Nodes (3): safeEqual(), V0idWSServer, ws
+
+### Community 46 - "generate_multi_res_icon.mjs"
+Cohesion: 0.22
+Nodes (8): allBuffers, dirEntries, header, htmlFile, multiIco, pngEntries, sizes, TEMP_DIR
+
+### Community 47 - "flow_client.js"
+Cohesion: 0.33
+Nodes (5): __dirname, EDGE_PATHS, flowBridge, PROFILE_DIR, ROOT_DIR
+
 ## Knowledge Gaps
 - **11 isolated node(s):** `speed`, `@remotion/cli`, `react-dom`, `remotion`, `@types/node` (+6 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 438 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **15 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 445 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **14 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `next` connect `v0idServer.ts` to `ui-launcher/package.json`, `middleware.ts`, `react`, `GameStudioEngineView.tsx`?**
-  _High betweenness centrality (0.268) - this node is a cross-community bridge._
+  _High betweenness centrality (0.266) - this node is a cross-community bridge._
 - **What connects `speed`, `@remotion/cli`, `react-dom` to the rest of the system?**
   _11 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `GlobalChatView.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.1341991341991342 - nodes in this community are weakly interconnected._
-- **Why does `NexusDB` connect `NexusDB` to `.getProject`, `.clearHibernation`, `index.js`, `.constructor`, `guard.js`, `guard.test.js`, `redactSecrets`, `.getDailyConfig`, `.getProposal`, `tools.js`?**
-  _High betweenness centrality (0.122) - this node is a cross-community bridge._
+- **Why does `NexusDB` connect `NexusDB` to `.getProject`, `.clearHibernation`, `index.js`, `.constructor`, `guard.js`, `guard.test.js`, `redactSecrets`, `agent.test.js`, `.getDailyConfig`, `.getProposal`, `tools.js`?**
+  _High betweenness centrality (0.121) - this node is a cross-community bridge._
 - **Should `NexusDB` be split into smaller, more focused modules?**
   _Cohesion score 0.038461538461538464 - nodes in this community are weakly interconnected._
 - **Why does `react` connect `react` to `CodeGameStudioView.tsx`, `GlobalChatView.tsx`, `ProjectFileTree.tsx`, `ui-launcher/package.json`, `MarkdownRenderer`, `JulesDrawer.tsx`, `GameStudioEngineView.tsx`, `PluginsMcpAuditView.tsx`?**
-  _High betweenness centrality (0.113) - this node is a cross-community bridge._
+  _High betweenness centrality (0.111) - this node is a cross-community bridge._
 - **Should `index.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.05621621621621622 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.05048766494549627 - nodes in this community are weakly interconnected._

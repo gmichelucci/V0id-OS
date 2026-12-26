@@ -112,8 +112,8 @@ export default function GameStudioEngineView({
   const [reaVersion, setReaVersion] = useState('');
   const [reaAvailable, setReaAvailable] = useState(false);
   const [reaProviders, setReaProviders] = useState<string[]>([]);
-  const [reaCommand, setReaCommand] = useState('analyze');
-  const [reaTarget, setReaTarget] = useState('project.godot');
+  const [reaCommand, setReaCommand] = useState('doctor');
+  const [reaTarget, setReaTarget] = useState('');
   const [reaOutput, setReaOutput] = useState('Aguardando comando REA...');
   const [isReaRunning, setIsReaRunning] = useState(false);
 
@@ -894,10 +894,12 @@ export default function GameStudioEngineView({
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <select value={reaCommand} onChange={e => setReaCommand(e.target.value)} className="bg-[#05050a] border border-[#222236] rounded-xl px-3 py-1.5 text-xs font-mono text-purple-200">
-                    <option value="analyze">analyze</option>
-                    <option value="inspect">inspect</option>
-                    <option value="strings">strings</option>
-                    <option value="info">info</option>
+                    <option value="doctor">doctor (diagnóstico REA)</option>
+                    <option value="capabilities">capabilities (capacidades)</option>
+                    <option value="analyze">analyze (visão geral)</option>
+                    <option value="analyze-javascript-application">analyze-javascript-application</option>
+                    <option value="search">search (strings/funções)</option>
+                    <option value="--help">--help (todos comandos)</option>
                   </select>
                   <input
                     value={reaTarget}

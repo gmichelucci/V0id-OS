@@ -174,9 +174,31 @@ try {
   assert.strictEqual(pingRes.text, 'pong:v0id');
   disconnectMcpServer('smoke-http');
   console.log('  OK HTTP MCP handshake & tools/call passed');
+
+  // 4. Real gmichelucci/rea local MCP server handshake + meta-tool proxy (when compiled locally)
+  const reaJsonPath = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'rea-mcp.json');
+  const reaDistMain = path.resolve(path.dirname(reaJsonPath), 'rea', 'dist', 'mcp', 'main.js');
+  if (fs.existsSync(reaJsonPath) && fs.existsSync(reaDistMain)) {
+    const reaPlugin = {
+      id: 'rea-reverse-mcp',
+      name: 'REA MCP',
+      enabled: 1,
+      config_json: fs.readFileSync(reaJsonPath, 'utf8')
+    };
+    const reaSum = await connectMcpServer(reaPlugin, tmpDir);
+    assert.strictEqual(reaSum.status, 'connected');
+    assert(reaSum.toolCount > 50, `Expected >50 real REA MCP tools, got ${reaSum.toolCount}`);
+    const reaRt = getActiveMcpToolRuntime({ getPlugins: () => [reaPlugin] });
+    assert.strictEqual(reaRt.toolDefinitions.length, 2, 'Large MCP servers (>25 tools) must expose 2 meta-tools (list + call) to Chat');
+    const searchOut = await reaRt.toolHandlers.mcp__rea_reverse_mcp__list_tools({ query: 'wasm' });
+    assert(searchOut.includes('wasm'), 'REA meta list_tools must filter tools by keyword');
+    disconnectMcpServer('rea-reverse-mcp');
+    console.log(`  OK Real gmichelucci/rea MCP (${reaSum.toolCount} tools -> 2 smart meta-tools) passed`);
+  }
 } finally {
   disconnectMcpServer('smoke-stdio');
   disconnectMcpServer('smoke-http');
+  disconnectMcpServer('rea-reverse-mcp');
   if (httpServer) httpServer.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

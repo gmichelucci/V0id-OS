@@ -4,15 +4,32 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { V0ID_ROOT, getGuardModule, resolveProjectDir, safeResolve } from '../../lib/v0idServer';
 
-const ALLOWED_REA_COMMANDS = new Set(['analyze', 'inspect', 'strings', 'decompile', 'info', '--help', '--version']);
+const ALLOWED_REA_COMMANDS = new Set([
+  'doctor',
+  'capabilities',
+  'analyze',
+  'analyze-javascript-application',
+  'search',
+  'decompile',
+  '--help',
+  '--version'
+]);
 
-// Node 22+ no Windows lança EINVAL ao chamar .cmd via execFile sem shell; invocamos npx-cli.js direto via node.exe
-function resolveNpxInvocation(extraArgs: string[]): { bin: string; args: string[] } {
+const NO_TARGET_COMMANDS = new Set(['doctor', 'capabilities', '--help', '--version']);
+
+const LOCAL_REA_SCRIPT = path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea', 'scripts', 'rea.mjs');
+const LOCAL_REA_DIST = path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea', 'dist', 'cli-runtime', 'cli.js');
+
+// Prioriza o fork local compilado (gmichelucci/rea — resposta <1s), com fallback para npx-cli.js sem shell
+function resolveReaInvocation(extraArgs: string[]): { bin: string; args: string[]; source: 'local_fork' | 'npx' } {
+  if (fs.existsSync(LOCAL_REA_SCRIPT) && fs.existsSync(LOCAL_REA_DIST)) {
+    return { bin: process.execPath, args: [LOCAL_REA_SCRIPT, ...extraArgs], source: 'local_fork' };
+  }
   const npxCliJs = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
   if (fs.existsSync(npxCliJs)) {
-    return { bin: process.execPath, args: [npxCliJs, ...extraArgs] };
+    return { bin: process.execPath, args: [npxCliJs, '--yes', 'rea-agents', ...extraArgs], source: 'npx' };
   }
-  return { bin: 'npx', args: extraArgs };
+  return { bin: 'npx', args: ['--yes', 'rea-agents', ...extraArgs], source: 'npx' };
 }
 
 function detectLocalReTools(): string[] {
@@ -31,15 +48,16 @@ function detectLocalReTools(): string[] {
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const action = String(req.query.action || 'status');
 
-  // 1. STATUS E CAPACIDADES REAIS DO REA
+  // 1. STATUS E CAPACIDADES REAIS DO REA (gmichelucci/rea local primeiro!)
   if (req.method === 'GET' && action === 'status') {
-    const { bin, args } = resolveNpxInvocation(['--yes', 'rea-agents', '--version']);
+    const { bin, args, source } = resolveReaInvocation(['--version']);
     const detectedTools = detectLocalReTools();
     await new Promise<void>((resolve) => {
-      execFile(bin, args, { timeout: 15000, windowsHide: true }, (err, stdout) => {
+      execFile(bin, args, { timeout: 20000, windowsHide: true }, (err, stdout) => {
         if (err) {
           res.status(200).json({
             available: false,
+            source,
             version: null,
             providers: detectedTools,
             error: err.message
@@ -47,8 +65,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         } else {
           res.status(200).json({
             available: true,
+            source,
+            repository: 'https://github.com/gmichelucci/rea',
             version: stdout.trim(),
-            engine: 'REA (Reverse Engineer Anything)',
+            engine: 'REA (Reverse Engineer Anything — gmichelucci/rea)',
             providers: detectedTools
           });
         }
@@ -58,43 +78,51 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
-  // 2. EXECUTAR ANÁLISE REA (SEM SHELL INJECTION + ESCOPADO NO PROJETO ATIVO / V0ID_ROOT)
+  // 2. EXECUTAR COMANDO REA REAL (SEM SHELL INJECTION + ESCOPADO NO PROJETO ATIVO / V0ID_ROOT)
   if (req.method === 'POST' && action === 'analyze') {
-    const { targetPath, command = 'analyze', projectId = 'v0id' } = req.body || {};
-    const safeCmd = ALLOWED_REA_COMMANDS.has(String(command)) ? String(command) : 'analyze';
+    const { targetPath, command = 'doctor', projectId = 'v0id' } = req.body || {};
+    const safeCmd = ALLOWED_REA_COMMANDS.has(String(command)) ? String(command) : 'doctor';
     const projDir = (await resolveProjectDir(String(projectId))) || V0ID_ROOT;
 
-    const rawTarget = String(targetPath || '').trim();
-    let target: string | null = null;
-    if (!rawTarget) {
-      target = path.join(V0ID_ROOT, 'V0ID_SPEC.md');
-    } else if (path.isAbsolute(rawTarget)) {
-      const norm = path.resolve(rawTarget);
-      const inProj = !path.relative(projDir, norm).startsWith('..') && !path.isAbsolute(path.relative(projDir, norm));
-      const inRoot = !path.relative(V0ID_ROOT, norm).startsWith('..') && !path.isAbsolute(path.relative(V0ID_ROOT, norm));
-      target = (inProj || inRoot) ? norm : null;
-    } else {
-      target = safeResolve(projDir, rawTarget) || safeResolve(V0ID_ROOT, rawTarget);
+    const cliArgs: string[] = [safeCmd];
+    let displayTarget = '';
+
+    if (!NO_TARGET_COMMANDS.has(safeCmd)) {
+      const rawTarget = String(targetPath || '').trim();
+      let target: string | null = null;
+      if (!rawTarget) {
+        target = projDir;
+      } else if (path.isAbsolute(rawTarget)) {
+        const norm = path.resolve(rawTarget);
+        const inProj = !path.relative(projDir, norm).startsWith('..') && !path.isAbsolute(path.relative(projDir, norm));
+        const inRoot = !path.relative(V0ID_ROOT, norm).startsWith('..') && !path.isAbsolute(path.relative(V0ID_ROOT, norm));
+        target = (inProj || inRoot) ? norm : null;
+      } else {
+        target = safeResolve(projDir, rawTarget) || safeResolve(V0ID_ROOT, rawTarget);
+      }
+
+      if (!target) {
+        return res.status(403).json({ success: false, output: 'Caminho alvo fora do projeto ativo bloqueado por segurança.' });
+      }
+      const { checkFileAccess } = await getGuardModule();
+      const access = checkFileAccess(target, 'read');
+      if (!access.allowed || access.redactEnv) {
+        return res.status(403).json({ success: false, output: `Leitura bloqueada pelo Security Guard: ${access.reason}` });
+      }
+      if (!fs.existsSync(target)) {
+        return res.status(404).json({ success: false, output: `Alvo não encontrado: ${target}` });
+      }
+      cliArgs.push(target);
+      displayTarget = ` "${path.basename(target)}"`;
     }
 
-    if (!target) {
-      return res.status(403).json({ success: false, output: 'Caminho alvo fora do projeto ativo bloqueado por segurança.' });
-    }
-    const { checkFileAccess } = await getGuardModule();
-    const access = checkFileAccess(target, 'read');
-    if (!access.allowed || access.redactEnv) {
-      return res.status(403).json({ success: false, output: `Leitura bloqueada pelo Security Guard: ${access.reason}` });
-    }
-    if (!fs.existsSync(target)) {
-      return res.status(404).json({ success: false, output: `Arquivo alvo não encontrado: ${target}` });
-    }
-
-    const { bin, args } = resolveNpxInvocation(['--yes', 'rea-agents', safeCmd, target]);
+    const { bin, args, source } = resolveReaInvocation(cliArgs);
     await new Promise<void>((resolve) => {
-      execFile(bin, args, { cwd: projDir, timeout: 35000, windowsHide: true }, (err, stdout, stderr) => {
+      execFile(bin, args, { cwd: projDir, timeout: 45000, windowsHide: true }, (err, stdout, stderr) => {
         res.status(200).json({
           success: !err,
-          command: `rea-agents ${safeCmd} "${path.basename(target!)}"`,
+          source,
+          command: `rea ${safeCmd}${displayTarget}`,
           cwd: projDir,
           output: [stdout, stderr, err?.message].filter(Boolean).join('\n').trim() || 'Análise concluída.'
         });
@@ -104,5 +132,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
-  return res.status(400).json({ error: 'Ação não suportada' });
+  return res.status(400).json({ error: 'Ação REA não suportada.' });
 }

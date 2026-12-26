@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/GameStudioEngineView.tsx": {
-    "mtime": 1797928608.0614011,
-    "seen": 1797928646.1531992,
-    "ast_hash": "e56276c5e3b864a9a189eeb383040002",
+    "mtime": 1798259642.3011992,
+    "seen": 1798259729.6759286,
+    "ast_hash": "53793fe1b1dce464d912dd46ea82af80",
     "semantic_hash": ""
   },
   "ui-launcher/components/studios/MarketingAgencyView.tsx": {
@@ -264,15 +264,15 @@
     "semantic_hash": ""
   },
   "02_plugins_automations_rules/mcp-gateway/rea-mcp.json": {
-    "mtime": 1792967282.4069664,
-    "seen": 1792967432.7407775,
-    "ast_hash": "88c3c7eafa4c67194cc4e5aa437b599f",
+    "mtime": 1798259398.6373138,
+    "seen": 1798259729.6759286,
+    "ast_hash": "89d9b8011a86eb7ddf646d0cccc504b1",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/rea.ts": {
-    "mtime": 1797871671.2932081,
-    "seen": 1797871962.3832788,
-    "ast_hash": "b68685da8db13bb4a3323f8abe08b9ec",
+    "mtime": 1798259641.6224453,
+    "seen": 1798259729.6764522,
+    "ast_hash": "df60b75ae1059cd80a9efe96e77a4239",
     "semantic_hash": ""
   },
   "ui-launcher/components/V0idLogoBlackHoleBackdrop.tsx": {
@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "EVOLUTION_LOG.md": {
-    "mtime": 1797923001.9363315,
-    "seen": 1797926181.0108457,
-    "ast_hash": "c6dc14c167571cd967e1be0b875b4632",
+    "mtime": 1798182266.1070216,
+    "seen": 1798259729.6764522,
+    "ast_hash": "e0e501dcdf80e53c83c9a991bb08b579",
     "semantic_hash": ""
   },
   "docs/SCENES_INDEX.md": {
@@ -678,15 +678,15 @@
     "semantic_hash": ""
   },
   "02_plugins_automations_rules/mcp-gateway/mcp_client.js": {
-    "mtime": 1797888662.944191,
-    "seen": 1797889000.1430888,
-    "ast_hash": "548038e6d0df0ce2fb3e8532d4170f42",
+    "mtime": 1798259640.6564686,
+    "seen": 1798259729.6759286,
+    "ast_hash": "b526833e7f21426917db457907b3426d",
     "semantic_hash": ""
   },
   "02_plugins_automations_rules/mcp-gateway/mcp_client.test.js": {
-    "mtime": 1797888897.9509032,
-    "seen": 1797889000.1430888,
-    "ast_hash": "d4297d0245e19e106f66480ab8408e24",
+    "mtime": 1798259663.067648,
+    "seen": 1798259729.6759286,
+    "ast_hash": "d7ce93a7c9a5f1a37fa6ea140ef09433",
     "semantic_hash": ""
   },
   "ui-launcher/pages/api/mcp.ts": {
