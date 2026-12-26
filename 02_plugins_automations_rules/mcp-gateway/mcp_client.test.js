@@ -10,7 +10,10 @@ import {
   disconnectMcpServer,
   callMcpTool,
   getActiveMcpToolRuntime,
-  getMcpStatuses
+  getMcpStatuses,
+  hasReaIntent,
+  ensureReaConnected,
+  getReaSpecialistPlaybook
 } from './mcp_client.js';
 import { V0idAgent } from '../../01_core_security/v0id-cli/agent.js';
 
@@ -185,7 +188,19 @@ try {
   disconnectMcpServer('smoke-http');
   console.log('  OK HTTP MCP handshake & tools/call passed');
 
-  // 4. Real gmichelucci/rea local MCP server handshake + meta-tool proxy (when compiled locally)
+  // 4. Intrinsic REA intent detection, playbook, auto-connect & live Ghidra verification
+  assert.strictEqual(hasReaIntent('analise o jogo.exe com ghidra'), true);
+  assert.strictEqual(hasReaIntent('inspecione app.apk e global-metadata.dat'), true);
+  assert.strictEqual(hasReaIntent('/rea status'), true);
+  assert.strictEqual(hasReaIntent('abra o game.pck do godot'), true);
+  assert.strictEqual(hasReaIntent('crie um botão azul em React e ajuste o CSS'), false);
+  const playbook = getReaSpecialistPlaybook();
+  assert(playbook.includes('open_binary') && playbook.includes('inspect_android_package') && playbook.includes('close_binary'));
+
+  const disabledRes = await ensureReaConnected({ getPlugins: () => [{ id: 'rea-reverse-mcp', enabled: 0 }] }, tmpDir);
+  assert.strictEqual(disabledRes.connected, false);
+  assert.strictEqual(disabledRes.disabled, true);
+
   const reaJsonPath = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'rea-mcp.json');
   const reaDistMain = path.resolve(path.dirname(reaJsonPath), 'rea', 'dist', 'mcp', 'main.js');
   if (fs.existsSync(reaJsonPath) && fs.existsSync(reaDistMain)) {
@@ -195,13 +210,13 @@ try {
       enabled: 1,
       config_json: fs.readFileSync(reaJsonPath, 'utf8')
     };
-    const reaSum = await connectMcpServer(reaPlugin, tmpDir);
-    assert.strictEqual(reaSum.status, 'connected');
-    assert(reaSum.toolCount > 50, `Expected >50 real REA MCP tools, got ${reaSum.toolCount}`);
+    const autoConn = await ensureReaConnected({ getPlugins: () => [reaPlugin] }, tmpDir);
+    assert.strictEqual(autoConn.connected, true, 'ensureReaConnected must auto-connect rea-reverse-mcp');
+    assert(autoConn.toolCount > 50, `Expected >50 real REA MCP tools, got ${autoConn.toolCount}`);
     const reaRt = getActiveMcpToolRuntime({ getPlugins: () => [reaPlugin] });
     assert.strictEqual(reaRt.toolDefinitions.length, 2, 'Large MCP servers (>25 tools) must expose 2 meta-tools (list + call) to Chat');
-    const searchOut = await reaRt.toolHandlers.mcp__rea_reverse_mcp__list_tools({ query: 'wasm' });
-    assert(searchOut.includes('wasm'), 'REA meta list_tools must filter tools by keyword');
+    const searchOut = await reaRt.toolHandlers.mcp__rea_reverse_mcp__list_tools({ query: 'open_binary' });
+    assert(searchOut.includes('open_binary') && searchOut.includes('"parameters"'), 'Focused list_tools (<=5 matches) must include parameter schemas');
     const ghidraDir = path.resolve(path.dirname(reaJsonPath), 'rea-tools', 'ghidra', 'support', 'analyzeHeadless.bat');
     if (fs.existsSync(ghidraDir)) {
       const sessOut = await callMcpTool(reaPlugin, 'binary_session', {}, tmpDir);
@@ -209,7 +224,7 @@ try {
       assert(/"id":"ghidra"[\s\S]{0,200}"status":"available"/i.test(sessOut.text), 'REA MCP must report Ghidra as available');
     }
     disconnectMcpServer('rea-reverse-mcp');
-    console.log(`  OK Real gmichelucci/rea MCP (${reaSum.toolCount} tools -> 2 smart meta-tools + Ghidra live) passed`);
+    console.log(`  OK Intrinsic REA (intent + playbook + auto-connect ${autoConn.toolCount} tools + schema + Ghidra live) passed`);
   }
 } finally {
   disconnectMcpServer('smoke-stdio');

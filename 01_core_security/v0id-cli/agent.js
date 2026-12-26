@@ -5,6 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { OmniRouter, TOOL_DEFINITIONS } from '../omni-router/index.js';
 import { tools, analyzeCommand } from './tools.js';
 import { nexus as defaultNexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
+import {
+  hasReaIntent,
+  ensureReaConnected,
+  getActiveMcpToolRuntime,
+  getReaSpecialistPlaybook
+} from '../../02_plugins_automations_rules/mcp-gateway/mcp_client.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const V0ID_ROOT = path.resolve(__dirname, '..', '..');
@@ -147,13 +153,17 @@ export class V0idAgent {
     const goalId = 'goal_' + Date.now();
     this.db.createGoal(goalId, goalDescription, `Objetivo iniciado via /goal`, projectId || this.activeProject || 'v0id');
 
+    const reaPlanningHint = hasReaIntent(goalDescription)
+      ? `\n\nCONTEXTO REA ATIVO: O V0id possui REA 6.8.0 (MCP) com Ghidra 12.1.4, JDK 21 e JADX 0.7.1 embutidos. Estruture as micro-tarefas usando o fluxo Evidence-first do REA (identificar alvo -> inspecionar summary/overview -> aprofundar via inspect_analysis_view/decompile -> fechar sessão com close_binary e documentar conclusões com Evidence IDs).`
+      : '';
+
     const prompt = `Você é o planejador mestre do V0id OS.
 Quebre o seguinte objetivo em uma lista de 3 a 6 micro-tarefas sequenciais e executáveis.
 Responda EXCLUSIVAMENTE com um array JSON no formato:
 [
   { "step": 1, "prompt": "Descrição técnica da micro-tarefa 1 com ferramentas necessárias" },
   { "step": 2, "prompt": "Descrição técnica da micro-tarefa 2 com validação" }
-]
+]${reaPlanningHint}
 
 OBJETIVO:
 ${goalDescription}`;
@@ -210,6 +220,17 @@ ${goalDescription}`;
       let success = false;
       let lastError = null;
       let executedToolsCount = 0;
+      const projRoot = this.db.getProjectRoot(this.activeProject) || undefined;
+      const taskNeedsRea = hasReaIntent(task.self_prompt);
+      if (taskNeedsRea) {
+        await ensureReaConnected(this.db, projRoot);
+      }
+      const mcpRuntime = getActiveMcpToolRuntime(this.db);
+      const activeToolDefs = [...TOOL_DEFINITIONS, ...mcpRuntime.toolDefinitions];
+      const activeToolMap = { ...tools, ...mcpRuntime.toolHandlers };
+      const reaContextBlock = (taskNeedsRea && mcpRuntime.activeServers.some(s => s.id === 'rea-reverse-mcp'))
+        ? `\n\n${getReaSpecialistPlaybook()}\n`
+        : '';
 
       // Execute task with auto-correction & Anti-Ghost-Write (up to 3 attempts)
       for (let attempt = 1; attempt <= 3; attempt++) {
@@ -217,11 +238,11 @@ ${goalDescription}`;
           let taskPrompt;
           if (attempt === 1) {
             taskPrompt = `Execute a seguinte micro-tarefa técnica no V0id OS:
-${task.self_prompt}
+${task.self_prompt}${reaContextBlock}
 
 SISTEMA OPERACIONAL: Windows (PowerShell).
 REGRA MANDATÓRIA ANTI-GHOST-WRITE:
-- Você DEVE obrigatoriamente chamar a ferramenta write_file para gravar os arquivos no disco ou run_command para executar comandos.
+- Você DEVE obrigatoriamente chamar ferramentas reais (write_file, run_command ou tools MCP \`mcp__*\` quando aplicável).
 - É PROIBIDO responder apenas com texto explicativo ou código sem invocar ferramentas. Respostas sem chamadas de ferramentas serão rejeitadas.
 
 Formato aceito:
@@ -245,16 +266,16 @@ ou
             taskPrompt = `A tentativa #${attempt - 1} da tarefa #${task.id} FALHOU com o seguinte motivo:
 ${lastError}
 
-Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_file ou run_command em formato JSON para criar os arquivos reais agora.`;
+Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_file, run_command ou uma tool MCP em formato JSON para executar a tarefa agora.`;
           }
 
           const response = await this.router.route(taskPrompt, {
             forceComplex: true,
-            tools: TOOL_DEFINITIONS
+            tools: activeToolDefs
           });
 
           // Multi-source tool resolution: native tool_calls + robust text parser
-          const toolCalls = this.parseTools(response.text, response.toolCalls, { allowGhostWrite: true });
+          const toolCalls = this.parseTools(response.text, response.toolCalls, { tools: activeToolMap, allowGhostWrite: true });
 
           if (toolCalls.length === 0) {
             // GHOST WRITE DETECTED: Model replied with text only!
@@ -265,7 +286,9 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
 
           // Strict write check: if task requires writing, read_file alone is NOT enough
           const modifyingCalls = toolCalls.filter(c => ['write_file', 'apply_diff', 'run_command'].includes(c.tool));
-          const requiresWrite = /write_file|crie|create|build|implemente|\.tsx|\.ts|\.js|\.json|\.html|\.css/i.test(task.self_prompt);
+          const requiresWrite = taskNeedsRea
+            ? /write_file|crie|create|implemente|salve|grave/i.test(task.self_prompt)
+            : /write_file|crie|create|build|implemente|\.tsx|\.ts|\.js|\.json|\.html|\.css/i.test(task.self_prompt);
 
           if (requiresWrite && modifyingCalls.length === 0) {
             this.log(`[GHOST WRITE DETECTADO - Tentativa ${attempt}] Apenas ferramentas de leitura (${toolCalls.map(c => c.tool).join(', ')}) foram executadas, mas a tarefa exige criação/gravação real.`);
@@ -274,7 +297,6 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
           }
 
           // Execute extracted tools
-          const projRoot = this.db.getProjectRoot(this.activeProject) || undefined;
           for (const call of toolCalls) {
             if (call.tool === 'run_command' && !this.allowRiskyCommands) {
               const cmdStr = String(call.args?.command || call.args?.cmd || '');
@@ -291,7 +313,7 @@ Você NÃO invocou nenhuma ferramenta real no disco. Use OBRIGATORIAMENTE write_
               }
             }
             this.log(`[TOOL CALL] Executando ${call.tool}...`);
-            const toolResult = await tools[call.tool]({ ...(call.args || {}), projectRoot: projRoot });
+            const toolResult = await activeToolMap[call.tool]({ ...(call.args || {}), projectRoot: projRoot });
             this.log(`[TOOL RESULT] ${toolResult}`);
             executedToolsCount++;
           }

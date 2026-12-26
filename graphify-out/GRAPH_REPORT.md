@@ -1,12 +1,12 @@
 # Graph Report - V0id  (2026-12-26)
 
 ## Corpus Check
-- 99 files · ~222,667 words
+- 99 files · ~223,561 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 21 file(s) not represented in the graph (top: .bat 6, (none) 4, .ico 3)
 
 ## Summary
-- 889 nodes · 1777 edges · 46 communities (30 shown, 16 thin omitted)
+- 892 nodes · 1794 edges · 49 communities (33 shown, 16 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 16 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
@@ -47,7 +47,10 @@
 - guard.test.js
 - redactSecrets
 - scanner.js
-- V0idAgent
+- StdioMcpConnection
+- nexus.js
+- setup.js
+- v0id_self_healing_suite.mjs
 
 ## God Nodes (most connected - your core abstractions)
 1. `NexusDB` - 72 edges
@@ -66,17 +69,17 @@
   v0id_daily_routine.mjs → 01_core_security/omni-router/env_loader.js
 - `main()` --calls--> `OmniRouter`  [EXTRACTED]
   v0id_daily_routine.mjs → 01_core_security/omni-router/router.js
-- `validateMcpConfig()` --calls--> `analyzeCommand()`  [EXTRACTED]
-  02_plugins_automations_rules/mcp-gateway/mcp_client.js → 01_core_security/security-guard/guard.js
 - `runScheduledFlows()` --calls--> `analyzeCommand()`  [EXTRACTED]
   v0id_daily_routine.mjs → 01_core_security/security-guard/guard.js
 - `logLine()` --calls--> `redactSecrets()`  [EXTRACTED]
+  v0id_daily_routine.mjs → 01_core_security/security-guard/guard.js
+- `runScheduledFlows()` --calls--> `redactSecrets()`  [EXTRACTED]
   v0id_daily_routine.mjs → 01_core_security/security-guard/guard.js
 
 ## Import Cycles
 - None detected.
 
-## Communities (46 total, 16 thin omitted)
+## Communities (49 total, 16 thin omitted)
 
 ### Community 0 - "CodeGameStudioView.tsx"
 Cohesion: 0.24
@@ -87,8 +90,8 @@ Cohesion: 0.13
 Nodes (19): BlackHoleIcon(), BlackHoleIconProps, AutomationsView(), CheckpointItem, DailyConfig, DailyRunItem, PersistedFlow, ProposalItem (+11 more)
 
 ### Community 3 - "index.js"
-Cohesion: 0.06
-Nodes (47): CANONICAL_ENV_PATH, __dirname, loadEnv(), mergeEnvContent(), parseEnvContent(), reloadEnv(), __dirname, Gatekeeper (+39 more)
+Cohesion: 0.08
+Nodes (34): CANONICAL_ENV_PATH, __dirname, loadEnv(), mergeEnvContent(), parseEnvContent(), reloadEnv(), __dirname, Gatekeeper (+26 more)
 
 ### Community 4 - "package.json"
 Cohesion: 0.10
@@ -96,7 +99,7 @@ Nodes (19): bin, v0id, dependencies, ws, description, name, scripts, capture (+1
 
 ### Community 5 - "v0idServer.ts"
 Cohesion: 0.06
-Nodes (92): next, DAILY_LOG_FILE, DAILY_PID_FILE, ensureInAppCronTicker(), execFileAsync, getWindowsDailyTaskStatus(), isDailyRoutineRunning(), isFlowDue() (+84 more)
+Nodes (95): next, DAILY_LOG_FILE, DAILY_PID_FILE, ensureInAppCronTicker(), execFileAsync, getWindowsDailyTaskStatus(), isDailyRoutineRunning(), isFlowDue() (+87 more)
 
 ### Community 6 - "🌑 V0ID OS — BLUEPRINT MESTRE & ESPECIFICAÇÃO OFICIAL (v4.0 FINAL)"
 Cohesion: 0.22
@@ -139,24 +142,24 @@ Cohesion: 0.08
 Nodes (24): 🔒 Arquitetura de Privacidade & Zero-Leak, 🎨 Catálogo dos 14 Estúdios de Produção, 🛠️ Comandos de Desenvolvimento & Testes, 🔑 Configuração de Modelos e Chaves (OmniRoute), 🛠️ Developer Commands & Test Suites, 🌟 Key Features & Architectural Highlights, 📄 License, 🔑 OmniRoute Model Routing & Free Tiers (+16 more)
 
 ### Community 19 - "v0id_token_budget_loop.mjs"
-Cohesion: 0.08
-Nodes (32): child, __dirname, EDGE_PATH, EDGE_PATHS, PROFILE_DIR, runSelfHealing(), STUDIO_COMPONENT_MAP, appendLog() (+24 more)
+Cohesion: 0.15
+Nodes (19): runSelfHealing(), captureAllScenes(), OUTPUT_DIR, SCENES, EdgeCDPClient, REPORT_FILE, runInteractiveTest(), appendLog() (+11 more)
 
 ### Community 24 - "JulesDrawer.tsx"
 Cohesion: 0.27
 Nodes (8): JulesActivity, JulesDrawer(), JulesSession, JulesSource, sessionShortId(), STATE_STYLE, GitCmd, RepositoryView()
 
 ### Community 25 - "mcp_client.js"
-Cohesion: 0.08
-Nodes (23): BLOCKED_META_HOSTS, callMcpTool(), connectMcpServer(), disconnectMcpServer(), expandV0idVars(), FORBIDDEN_MCP_BINS, getActiveMcpToolRuntime(), getMcpStatuses() (+15 more)
+Cohesion: 0.06
+Nodes (36): child, __dirname, EDGE_PATH, EDGE_PATHS, PROFILE_DIR, analyzeCommand(), __dirname, V0ID_ROOT (+28 more)
 
 ### Community 26 - "tools.js"
-Cohesion: 0.06
-Nodes (31): __dirname, EDGE_PATHS, flowBridge, PROFILE_DIR, ROOT_DIR, snapDir, snapsBefore, testNexus (+23 more)
+Cohesion: 0.05
+Nodes (33): __dirname, EDGE_PATHS, flowBridge, PROFILE_DIR, ROOT_DIR, maskEnvContent(), snapDir, snapsBefore (+25 more)
 
 ### Community 27 - "v0id_daily_routine.mjs"
-Cohesion: 0.17
-Nodes (22): evaluateSecurityPosture(), runNpmAudit(), acquireLock(), args, buildUnifiedDiff(), checkJsSyntaxInTemp(), __dirname, EVOLUTION_LOG (+14 more)
+Cohesion: 0.18
+Nodes (19): acquireLock(), args, buildUnifiedDiff(), checkJsSyntaxInTemp(), __dirname, EVOLUTION_LOG, LOG_FILE, logLine() (+11 more)
 
 ### Community 29 - "react"
 Cohesion: 0.14
@@ -179,16 +182,16 @@ Cohesion: 0.38
 Nodes (6): applySecurityHeaders(), checkRateLimit(), config, HEAVY_API_PREFIXES, middleware(), MUTATING_METHODS
 
 ### Community 37 - "local_engine.js"
-Cohesion: 0.16
+Cohesion: 0.15
 Nodes (21): deleteLocalModel(), __dirname, downloadLlamaRuntimeSync(), downloadModelSync(), execFileAsync, findLlamaServer(), getLocalEngineStatus(), listLocalGgufModels() (+13 more)
 
 ### Community 38 - "guard.js"
-Cohesion: 0.13
-Nodes (12): APPROVAL_COMMAND_RULES, BLOCKED_COMMAND_RULES, BLOCKED_READ_PATTERNS, BLOCKED_WRITE_PATTERNS, computeAuditHash(), isPrivateOrReservedIp(), METADATA_HOSTS, PROMPT_INJECTION_RULES (+4 more)
+Cohesion: 0.15
+Nodes (12): APPROVAL_COMMAND_RULES, BLOCKED_COMMAND_RULES, BLOCKED_READ_PATTERNS, BLOCKED_WRITE_PATTERNS, checkFileAccess(), isEnvSecretFile(), isPrivateOrReservedIp(), METADATA_HOSTS (+4 more)
 
 ### Community 39 - "guard.test.js"
-Cohesion: 0.12
-Nodes (16): analyzeCommand(), decodeEncodedPowerShell(), maskEnvContent(), blockedCmds, blockedUrls, decoded, editedMasked, encodedShutdown (+8 more)
+Cohesion: 0.14
+Nodes (13): decodeEncodedPowerShell(), blockedCmds, blockedUrls, decoded, editedMasked, encodedShutdown, envRead, inj (+5 more)
 
 ### Community 40 - "redactSecrets"
 Cohesion: 0.28
@@ -196,7 +199,19 @@ Nodes (13): approveJulesPlan(), createJulesSession(), getJulesSession(), JULES_A
 
 ### Community 41 - "scanner.js"
 Cohesion: 0.21
-Nodes (11): checkFileAccess(), isEnvSecretFile(), evaluateProposalSecurity(), GUARDRAIL_SYMBOLS, PATCH_EXTRA_BLOCK_RULES, PROTECTED_SECURITY_FILES, runStaticSecurityAudit(), SCAN_EXTS (+3 more)
+Nodes (12): evaluateProposalSecurity(), evaluateSecurityPosture(), GUARDRAIL_SYMBOLS, PATCH_EXTRA_BLOCK_RULES, PROTECTED_SECURITY_FILES, runNpmAudit(), runStaticSecurityAudit(), SCAN_EXTS (+4 more)
+
+### Community 46 - "nexus.js"
+Cohesion: 0.22
+Nodes (6): computeAuditHash(), verifyAuditChain(), DB_PATH, __dirname, nexus, STUDIO_COMPONENT_MAP
+
+### Community 47 - "setup.js"
+Cohesion: 0.29
+Nodes (6): __dirname, envExamplePath, envPath, generatedDir, [major, minor], UI_DIR
+
+### Community 48 - "v0id_self_healing_suite.mjs"
+Cohesion: 0.60
+Nodes (4): logFail(), logPass(), results, runSuite()
 
 ## Knowledge Gaps
 - **11 isolated node(s):** `speed`, `@remotion/cli`, `react-dom`, `remotion`, `@types/node` (+6 more)
@@ -212,11 +227,11 @@ _Questions this graph is uniquely positioned to answer:_
   _11 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `GlobalChatView.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.1341991341991342 - nodes in this community are weakly interconnected._
-- **Why does `NexusDB` connect `NexusDB` to `.getProject`, `.clearHibernation`, `index.js`, `.constructor`, `guard.js`, `guard.test.js`, `redactSecrets`, `.getDailyConfig`, `.getProposal`, `tools.js`?**
-  _High betweenness centrality (0.121) - this node is a cross-community bridge._
+- **Why does `NexusDB` connect `NexusDB` to `.getProject`, `.clearHibernation`, `.constructor`, `guard.test.js`, `redactSecrets`, `.getDailyConfig`, `.getProposal`, `nexus.js`, `tools.js`?**
+  _High betweenness centrality (0.120) - this node is a cross-community bridge._
 - **Should `NexusDB` be split into smaller, more focused modules?**
   _Cohesion score 0.038461538461538464 - nodes in this community are weakly interconnected._
 - **Why does `react` connect `react` to `CodeGameStudioView.tsx`, `GlobalChatView.tsx`, `ProjectFileTree.tsx`, `ui-launcher/package.json`, `MarkdownRenderer`, `JulesDrawer.tsx`, `GameStudioEngineView.tsx`, `PluginsMcpAuditView.tsx`?**
   _High betweenness centrality (0.111) - this node is a cross-community bridge._
 - **Should `index.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.05821917808219178 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.08315863032844165 - nodes in this community are weakly interconnected._

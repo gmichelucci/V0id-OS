@@ -722,20 +722,39 @@ export function getActiveMcpToolRuntime(nexus) {
       toolHandlers[listName] = async (callArgs = {}) => {
         const q = String(callArgs.query || '').toLowerCase().trim();
         const matches = q
-          ? conn.tools.filter(t => `${t.name} ${t.description || ''}`.toLowerCase().includes(q))
+          ? conn.tools
+            .filter(t => `${t.name} ${t.description || ''}`.toLowerCase().includes(q))
+            .sort((a, b) => {
+              const aExact = a.name.toLowerCase() === q ? 0 : a.name.toLowerCase().includes(q) ? 1 : 2;
+              const bExact = b.name.toLowerCase() === q ? 0 : b.name.toLowerCase().includes(q) ? 1 : 2;
+              return aExact - bExact;
+            })
           : conn.tools;
         const slice = matches.slice(0, 30);
+        const includeAllSchemas = matches.length > 0 && matches.length <= 5;
         return JSON.stringify({
           server: conn.name,
           totalTools: conn.tools.length,
           matched: matches.length,
           showing: slice.length,
-          tools: slice.map(t => ({
-            name: t.name,
-            description: String(t.description || '').slice(0, 160),
-            required: t.inputSchema?.required || [],
-            properties: Object.keys(t.inputSchema?.properties || {})
-          }))
+          tools: slice.map(t => {
+            const props = t.inputSchema?.properties || {};
+            const isExact = q && t.name.toLowerCase() === q;
+            const showSchema = includeAllSchemas || isExact;
+            const base = {
+              name: t.name,
+              description: String(t.description || '').slice(0, showSchema ? 280 : 160),
+              required: t.inputSchema?.required || []
+            };
+            if (showSchema) {
+              const schemaSummary = {};
+              for (const [k, v] of Object.entries(props)) {
+                schemaSummary[k] = `${v?.type || 'any'}${v?.description ? ` — ${String(v.description).slice(0, 100)}` : ''}`;
+              }
+              return { ...base, parameters: schemaSummary };
+            }
+            return { ...base, properties: Object.keys(props) };
+          })
         }, null, 2);
       };
 
@@ -783,4 +802,75 @@ export function getActiveMcpToolRuntime(nexus) {
   }
 
   return { toolDefinitions, toolHandlers, activeServers };
+}
+
+// =========================================================================
+// REA INTRINSIC SPECIALIST RUNTIME (Intent + Auto-Connect + Official Playbook)
+// =========================================================================
+
+const REA_INTENT_RE = /(?:^\/rea\b|\b(?:rea|ghidra|jadx|il2cpp|decompil\w*|descompil\w*|disassembl\w*|engenharia\s+reversa|reverse\s+engineer\w*|xrefs?|pe\s+imports?|global-metadata\.dat|bytecode|opcode|pseudoc[oó]digo|asar|nativeaot|mach-o|elf\s+notes)\b|\.(?:exe|dll|apk|aab|asar|wasm|pck|pyc|beam|elf|so|dylib|ipa|msix|appx|saz|har|pcap|gguf|safetensors|ips|ko)\b)/i;
+
+export function hasReaIntent(text = '') {
+  return REA_INTENT_RE.test(String(text || ''));
+}
+
+export async function ensureReaConnected(nexus, cwdFallback = V0ID_ROOT_DIR) {
+  const pluginId = 'rea-reverse-mcp';
+  const existing = clients.get(pluginId);
+  if (existing && existing.status === 'connected') {
+    return { connected: true, alreadyConnected: true, toolCount: existing.tools.length };
+  }
+
+  let plugin = null;
+  try {
+    const plugins = nexus?.getPlugins ? nexus.getPlugins() : [];
+    plugin = plugins.find(p => p.id === pluginId) || null;
+  } catch {}
+
+  if (plugin && !plugin.enabled) {
+    return { connected: false, disabled: true, reason: 'Plugin rea-reverse-mcp desativado no Nexus DB.' };
+  }
+
+  if (!plugin) {
+    const reaJsonPath = path.join(__mcpDir, 'rea-mcp.json');
+    if (!fs.existsSync(reaJsonPath)) {
+      return { connected: false, reason: 'rea-mcp.json não encontrado.' };
+    }
+    plugin = {
+      id: pluginId,
+      name: 'REA (gmichelucci/rea)',
+      enabled: 1,
+      config_json: fs.readFileSync(reaJsonPath, 'utf8')
+    };
+  }
+
+  try {
+    const summary = await connectMcpServer(plugin, cwdFallback || V0ID_ROOT_DIR);
+    return { connected: summary.status === 'connected', toolCount: summary.toolCount, serverInfo: summary.serverInfo };
+  } catch (err) {
+    return { connected: false, error: err.message };
+  }
+}
+
+export function getReaSpecialistPlaybook() {
+  const refsDir = path.join(__mcpDir, 'rea', '.agents', 'skills', 'reverse-engineer-anything', 'references');
+  return `[ESPECIALISTA INTRÍNSECO REA 6.8.0 — PROTOCOLO OFICIAL DE ENGENHARIA REVERSA]
+Você domina nativamente o REA (230 tools MCP via \`mcp__rea_reverse_mcp__list_tools\` e \`mcp__rea_reverse_mcp__call_tool\`) com Ghidra 12.1.4, JDK 21, JADX 0.7.1 e controles nativos Windows já operacionais.
+NÃO rode \`rea doctor\` nem diagnóstico genérico antes de investigar — vá direto ao alvo. Só pule o REA quando a tarefa for leitura comum de código-fonte já disponível no repositório.
+
+1. ROTEAMENTO DIRETO POR TIPO DE ALVO (sempre consulte o schema exato com \`mcp__rea_reverse_mcp__list_tools(query: "<nome>")\` antes da 1ª chamada se tiver dúvida nos campos):
+- Executável/DLL nativo (PE x86/x64/ARM/ARM64, NativeAOT): \`open_binary\` (com \`provider_id: "ghidra"\` se precisar forçar) → \`binary_overview\`, \`list_procedures\`, \`search_procedures\`, \`search_strings\`, \`analyze_function\`, \`procedure_pseudo_code\`, \`xrefs\`. Para tabelas PE sem abrir Ghidra: \`inspect_pe_imports\`, \`inspect_pe_certificates\`, \`inspect_pe_load_config\`, \`inspect_pe_resources\`, \`inspect_native_exports\`.
+- App JS / Electron / \`.asar\`: \`analyze_javascript_application\` (com \`detail: "summary"\` em apps grandes) e \`recover_javascript_sources\`.
+- Android APK / AAB: \`inspect_android_package\` (usa JADX 0.7.1) → \`search_android_classes\`, \`inspect_android_class\`, \`inspect_android_method\`, \`trace_android_references\`.
+- .NET / C# managed (Unity Mono / Godot C#): \`inspect_managed_artifact\` e \`inspect_managed_members\`.
+- Unity IL2CPP (\`global-metadata.dat\`): \`inspect_il2cpp_metadata\` (aceita \`binary_path\` opcional).
+- Godot \`.pck\` / ZIP / arquivos empacotados: \`inspect_artifact\` (e \`extract_artifact\` se pedido).
+- Go / Rust / Python \`.pyc\` / WASM / GGUF / HAR-SAZ: \`inspect_go_binary\`, \`inspect_rust_binary\`, \`inspect_python_pyc\`, \`inspect_wasm_artifact\`, \`inspect_model_artifact\`, \`inspect_web_network_capture\`.
+
+2. DISCIPLINA DE EVIDÊNCIA & ECONOMIA DE CONTEXTO:
+- Comece sempre summary-first (\`detail: "summary"\` quando suportado; \`analyze_function\` no MCP já é summary-first) e pagine detalhes com \`inspect_analysis_view\` usando o \`parent_evidence_id\` retornado (ou \`get_evidence_bundle\` / \`export_evidence_bundle\`).
+- Separe rigorosamente **observações diretas** (com Evidence ID / endereço / offset), **inferências** e **incógnitas**. Nunca afirme comportamento de runtime a partir de análise apenas estática, nem invente alvos se o usuário não indicou qual arquivo analisar.
+- Não repita chamadas idênticas que deram timeout/erro sem alterar parâmetros ou checar \`binary_session\`.
+- Ao encerrar uma investigação com \`open_binary\`, feche a sessão chamando \`close_binary\`.
+- Guias aprofundados locais disponíveis via \`read_file\` em \`${refsDir}\` (native-and-artifacts.md, javascript-applications.md, android-applications.md, runtime-observation.md, evidence-workflows.md).`;
 }

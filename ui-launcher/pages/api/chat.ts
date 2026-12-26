@@ -171,11 +171,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { OmniRouter, TOOL_DEFINITIONS } = await getRouterModule();
     const { tools, analyzeCommand, checkFileAccess, redactSecrets, ensureGitInPath, listSnapshots, rollbackSnapshot } = await getToolsModule();
     const { V0idAgent } = await getAgentModule();
-    const { getActiveMcpToolRuntime, isBuiltinPluginEnabled } = await getMcpClientModule();
+    const {
+      getActiveMcpToolRuntime,
+      isBuiltinPluginEnabled,
+      hasReaIntent,
+      ensureReaConnected,
+      getReaSpecialistPlaybook
+    } = await getMcpClientModule();
 
     const graphifyPluginEnabled = isBuiltinPluginEnabled(nexus, 'graphify-ast');
     const flowPluginEnabled = isBuiltinPluginEnabled(nexus, 'google-flow-bridge');
-    const mcpRuntime = getActiveMcpToolRuntime(nexus);
+    const reaPluginEnabled = isBuiltinPluginEnabled(nexus, 'rea-reverse-mcp');
 
     // Mescla toggles enviados pela UI com as regras persistidas em SQLite
     const savedRules = nexus.getSetting('v0id_rules', DEFAULT_SYSTEM_RULES);
@@ -186,6 +192,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const projectRoot = nexus.getProjectRoot(activeProj);
     const projectRow = nexus.getProject(activeProj);
     const projectName = projectRow?.name || (activeProj === 'v0id' ? 'V0id OS' : 'Geral');
+
+    // Carrega histórico recente antecipadamente para detectar continuidade de sessões REA
+    const previousHistory = nexus.getChatMessages(activeProj, activeSession, 40);
+    const hadRecentReaTool = previousHistory.slice(-6).some((h: any) =>
+      Array.isArray(h?.toolResults) && h.toolResults.some((tr: any) => String(tr?.tool || '').startsWith('mcp__rea_reverse_mcp__'))
+    );
+    const hasReaTargetIntent = hasReaIntent(message) || hadRecentReaTool;
+
+    if (hasReaTargetIntent && reaPluginEnabled) {
+      await ensureReaConnected(nexus, projectRoot || undefined);
+    }
+    const mcpRuntime = getActiveMcpToolRuntime(nexus);
+    const reaConnected = mcpRuntime.activeServers.some((s: any) => s.id === 'rea-reverse-mcp');
 
     const agent = new V0idAgent({ activeProject: activeProj });
 
@@ -210,7 +229,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 ${repoSection}
 
 CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
-- Você tem acesso real ao disco rígido, terminal PowerShell (Windows), browser headless, web_search, fetch_web, graphify, generate_image e generate_video.
+- Você tem acesso real ao disco rígido, terminal PowerShell (Windows), browser headless, web_search, fetch_web, graphify, generate_image, generate_video e engenharia reversa embutida via REA 6.8.0 (230 tools MCP + Ghidra 12.1.4 + JDK 21 + JADX 0.7.1 + .NET/JS/Electron/IL2CPP/Godot PCK).
 - Se o usuário pedir para ler, criar, corrigir, testar ou investigar algo no projeto, use suas ferramentas reais autonomamente até concluir e verificar.
 - Ao apresentar resultados de ferramentas de mídia ou comandos, relate APENAS fatos reais retornados pelas ferramentas.
 - Responda em português natural, claro e bem formatado em Markdown.`;
@@ -237,6 +256,9 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
     if (mcpRuntime.activeServers.length > 0) {
       const srvList = mcpRuntime.activeServers.map((s: any) => `${s.name} (${s.toolCount} tools)`).join(', ');
       systemPrompt += `\n\n[SERVIDORES MCP CONECTADOS]: Você tem acesso real às ferramentas dos servidores MCP ativos: ${srvList}. Use as tools prefixadas com \`mcp__\` quando relevantes.`;
+    }
+    if (reaConnected && hasReaTargetIntent) {
+      systemPrompt += `\n\n${getReaSpecialistPlaybook()}`;
     }
     if (toggles?.rtkSlim === false) {
       systemPrompt += '\n\n[MODO DETALHADO]: Apresente saídas técnicas completas sem resumir excessivamente.';
@@ -367,9 +389,7 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
       if (textFileBlocks.length > 0) fullUserPrompt = `${message}${textFileBlocks.join('')}`;
     }
 
-    // Carrega histórico recente (agora com ORDER BY id DESC -> ASC correto!)
-    const previousHistory = nexus.getChatMessages(activeProj, activeSession, 40);
-
+    // Histórico já carregado acima (ORDER BY id DESC -> ASC)
     try {
       nexus.saveChatMessage({
         projectId: activeProj,
