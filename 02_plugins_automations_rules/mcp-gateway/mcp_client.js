@@ -22,6 +22,9 @@ const V0ID_ROOT_DIR = path.resolve(__mcpDir, '..', '..');
 
 function expandV0idVars(val) {
   if (typeof val !== 'string') return val;
+  if (val.startsWith('${V0ID_ROOT}')) {
+    return path.normalize(val.replace(/\$\{V0ID_ROOT\}/g, V0ID_ROOT_DIR));
+  }
   return val.replace(/\$\{V0ID_ROOT\}/g, V0ID_ROOT_DIR);
 }
 
@@ -161,8 +164,23 @@ export function validateMcpConfig(cfg) {
     if (verdict.verdict === 'block') {
       return { ok: false, reason: `Comando MCP bloqueado pelo Firewall [${verdict.ruleId}]: ${verdict.reason}` };
     }
-    const env = cfg.env && typeof cfg.env === 'object' ? cfg.env : {};
-    return { ok: true, transport: 'stdio', command: expandV0idVars(command), args, env, cwd: cfg.cwd ? expandV0idVars(cfg.cwd) : undefined };
+    const rawEnv = cfg.env && typeof cfg.env === 'object' ? cfg.env : {};
+    const env = {};
+    for (const [k, v] of Object.entries(rawEnv)) {
+      if (v !== undefined && v !== null) env[k] = expandV0idVars(String(v));
+    }
+    const callTimeoutMs = Number.isFinite(Number(cfg.callTimeoutMs))
+      ? Math.max(5000, Math.min(330000, Number(cfg.callTimeoutMs)))
+      : 45000;
+    return {
+      ok: true,
+      transport: 'stdio',
+      command: expandV0idVars(command),
+      args,
+      env,
+      cwd: cfg.cwd ? expandV0idVars(cfg.cwd) : undefined,
+      callTimeoutMs
+    };
   }
 
   return { ok: false, reason: 'Este plugin não define um servidor MCP executável (informe command+args ou url).' };
@@ -195,7 +213,8 @@ export function parsePluginMcpConfig(plugin) {
       env: parsed.env && typeof parsed.env === 'object' ? parsed.env : {},
       url: parsed.url || '',
       headers: parsed.headers && typeof parsed.headers === 'object' ? parsed.headers : {},
-      cwd: parsed.cwd || undefined
+      cwd: parsed.cwd || undefined,
+      callTimeoutMs: parsed.callTimeoutMs ? Number(parsed.callTimeoutMs) : undefined
     };
   }
   return null;
@@ -421,7 +440,8 @@ class StdioMcpConnection {
       await this.connect();
     }
     const started = Date.now();
-    const result = await this.request('tools/call', { name: toolName, arguments: args || {} }, 45000);
+    const callTimeout = Number(this.config.callTimeoutMs) || 45000;
+    const result = await this.request('tools/call', { name: toolName, arguments: args || {} }, callTimeout);
     const formatted = formatMcpToolOutput(result, this.name, toolName);
     return { ...formatted, raw: result, durationMs: Date.now() - started };
   }

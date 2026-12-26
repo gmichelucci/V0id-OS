@@ -6,19 +6,41 @@ import { V0ID_ROOT, getGuardModule, resolveProjectDir, safeResolve } from '../..
 
 const ALLOWED_REA_COMMANDS = new Set([
   'doctor',
+  'providers',
   'capabilities',
   'analyze',
   'analyze-javascript-application',
+  'inspect-android-package',
   'search',
   'decompile',
   '--help',
   '--version'
 ]);
 
-const NO_TARGET_COMMANDS = new Set(['doctor', 'capabilities', '--help', '--version']);
+const NO_TARGET_COMMANDS = new Set(['doctor', 'providers', 'capabilities', '--help', '--version']);
 
 const LOCAL_REA_SCRIPT = path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea', 'scripts', 'rea.mjs');
 const LOCAL_REA_DIST = path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea', 'dist', 'cli-runtime', 'cli.js');
+const LOCAL_REA_TOOLS_DIR = path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea-tools');
+
+function buildReaEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const ghidraDir = env.GHIDRA_INSTALL_DIR || path.join(LOCAL_REA_TOOLS_DIR, 'ghidra');
+  const jdkDir = env.JAVA_HOME || path.join(LOCAL_REA_TOOLS_DIR, 'jdk-21');
+  const jadxJar = env.REA_JADX_MCP_JAR || path.join(LOCAL_REA_TOOLS_DIR, 'android', 'jadx-headless-mcp-0.7.1-all.jar');
+
+  if (fs.existsSync(path.join(ghidraDir, 'support', 'analyzeHeadless.bat')) || fs.existsSync(path.join(ghidraDir, 'support', 'analyzeHeadless'))) {
+    env.GHIDRA_INSTALL_DIR = ghidraDir;
+    if (!env.REA_ANALYSIS_PROVIDER) env.REA_ANALYSIS_PROVIDER = 'ghidra';
+  }
+  if (fs.existsSync(path.join(jdkDir, 'bin', process.platform === 'win32' ? 'javac.exe' : 'javac'))) {
+    env.JAVA_HOME = jdkDir;
+  }
+  if (fs.existsSync(jadxJar)) {
+    env.REA_JADX_MCP_JAR = jadxJar;
+  }
+  return env;
+}
 
 // Prioriza o fork local compilado (gmichelucci/rea — resposta <1s), com fallback para npx-cli.js sem shell
 function resolveReaInvocation(extraArgs: string[]): { bin: string; args: string[]; source: 'local_fork' | 'npx' } {
@@ -33,9 +55,16 @@ function resolveReaInvocation(extraArgs: string[]): { bin: string; args: string[
 }
 
 function detectLocalReTools(): string[] {
-  const checkCmd = process.platform === 'win32' ? 'where.exe' : 'which';
-  const candidates = ['ghidra', 'radare2', 'r2', 'rizin', 'cutter', 'objdump', 'strings', 'python'];
+  const env = buildReaEnv();
   const found: string[] = [];
+  if (env.GHIDRA_INSTALL_DIR) found.push('ghidra');
+  if (env.JAVA_HOME) found.push('jdk-21');
+  if (env.REA_JADX_MCP_JAR) found.push('jadx');
+  if (fs.existsSync(path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea', 'native', 'windows', 'build', 'rea-windows-x64.node'))) {
+    found.push('win-native');
+  }
+  const checkCmd = process.platform === 'win32' ? 'where.exe' : 'which';
+  const candidates = ['radare2', 'r2', 'rizin', 'cutter', 'objdump', 'strings', 'python'];
   for (const tool of candidates) {
     try {
       execFileSync(checkCmd, [tool], { stdio: 'ignore', timeout: 2000, windowsHide: true });
@@ -117,8 +146,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const { bin, args, source } = resolveReaInvocation(cliArgs);
+    const reaEnv = buildReaEnv();
+    const timeoutMs = NO_TARGET_COMMANDS.has(safeCmd) ? 45000 : 180000;
     await new Promise<void>((resolve) => {
-      execFile(bin, args, { cwd: projDir, timeout: 45000, windowsHide: true }, (err, stdout, stderr) => {
+      execFile(bin, args, { cwd: projDir, env: reaEnv, timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
         res.status(200).json({
           success: !err,
           source,

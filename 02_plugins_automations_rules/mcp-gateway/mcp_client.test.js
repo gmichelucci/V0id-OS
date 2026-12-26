@@ -32,6 +32,16 @@ for (const bad of blockedConfigs) {
 }
 assert.strictEqual(validateMcpConfig({ transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'] }).ok, true);
 assert.strictEqual(validateMcpConfig({ transport: 'http', url: 'http://127.0.0.1:4321/mcp' }).ok, true);
+const envExpanded = validateMcpConfig({
+  transport: 'stdio',
+  command: 'node',
+  args: ['${V0ID_ROOT}/script.mjs'],
+  env: { GHIDRA_INSTALL_DIR: '${V0ID_ROOT}/02_plugins_automations_rules/mcp-gateway/rea-tools/ghidra' },
+  callTimeoutMs: 180000
+});
+assert.strictEqual(envExpanded.ok, true);
+assert(!envExpanded.env.GHIDRA_INSTALL_DIR.includes('${V0ID_ROOT}'), 'env vars MUST expand ${V0ID_ROOT}');
+assert.strictEqual(envExpanded.callTimeoutMs, 180000);
 
 // Supports mcpServers wrapper format (standard Claude/Cursor/Antigravity config)
 const parsedWrapped = parsePluginMcpConfig({
@@ -192,8 +202,14 @@ try {
     assert.strictEqual(reaRt.toolDefinitions.length, 2, 'Large MCP servers (>25 tools) must expose 2 meta-tools (list + call) to Chat');
     const searchOut = await reaRt.toolHandlers.mcp__rea_reverse_mcp__list_tools({ query: 'wasm' });
     assert(searchOut.includes('wasm'), 'REA meta list_tools must filter tools by keyword');
+    const ghidraDir = path.resolve(path.dirname(reaJsonPath), 'rea-tools', 'ghidra', 'support', 'analyzeHeadless.bat');
+    if (fs.existsSync(ghidraDir)) {
+      const sessOut = await callMcpTool(reaPlugin, 'binary_session', {}, tmpDir);
+      assert.strictEqual(sessOut.isError, false, 'REA binary_session via MCP must succeed');
+      assert(/"id":"ghidra"[\s\S]{0,200}"status":"available"/i.test(sessOut.text), 'REA MCP must report Ghidra as available');
+    }
     disconnectMcpServer('rea-reverse-mcp');
-    console.log(`  OK Real gmichelucci/rea MCP (${reaSum.toolCount} tools -> 2 smart meta-tools) passed`);
+    console.log(`  OK Real gmichelucci/rea MCP (${reaSum.toolCount} tools -> 2 smart meta-tools + Ghidra live) passed`);
   }
 } finally {
   disconnectMcpServer('smoke-stdio');

@@ -77,10 +77,11 @@ projetos/*/.git/
 graphify-out/cache/
 **/cache/ast/
 
-# Embedded Portable Engines (Godot / Blender / llama.cpp + GGUF models / REA local clone - installed locally by V0id)
+# Embedded Portable Engines (Godot / Blender / llama.cpp + GGUF models / REA local clone + tools - installed locally by V0id)
 04_studios_tools/game-studio/engines/
 01_core_security/omni-router/local-engine/
 02_plugins_automations_rules/mcp-gateway/rea/
+02_plugins_automations_rules/mcp-gateway/rea-tools/
 **/v0id-game-engine/.godot/
 v0id_daily.pid
 

@@ -895,8 +895,11 @@ export default function GameStudioEngineView({
                 <div className="flex flex-wrap gap-2">
                   <select value={reaCommand} onChange={e => setReaCommand(e.target.value)} className="bg-[#05050a] border border-[#222236] rounded-xl px-3 py-1.5 text-xs font-mono text-purple-200">
                     <option value="doctor">doctor (diagnóstico REA)</option>
+                    <option value="providers">providers (Ghidra/JADX ativos)</option>
                     <option value="capabilities">capabilities (capacidades)</option>
-                    <option value="analyze">analyze (visão geral)</option>
+                    <option value="analyze">analyze (Ghidra / visão geral)</option>
+                    <option value="decompile">decompile (pseudocódigo nativo)</option>
+                    <option value="inspect-android-package">inspect-android-package (APK/JADX)</option>
                     <option value="analyze-javascript-application">analyze-javascript-application</option>
                     <option value="search">search (strings/funções)</option>
                     <option value="--help">--help (todos comandos)</option>

@@ -9,9 +9,18 @@
   "command": "node",
   "args": ["${V0ID_ROOT}/02_plugins_automations_rules/mcp-gateway/rea/scripts/rea.mjs", "mcp"],
   "cwd": "${V0ID_ROOT}/02_plugins_automations_rules/mcp-gateway/rea",
+  "callTimeoutMs": 180000,
+  "env": {
+    "REA_ANALYSIS_PROVIDER": "ghidra",
+    "GHIDRA_INSTALL_DIR": "${V0ID_ROOT}/02_plugins_automations_rules/mcp-gateway/rea-tools/ghidra",
+    "JAVA_HOME": "${V0ID_ROOT}/02_plugins_automations_rules/mcp-gateway/rea-tools/jdk-21",
+    "REA_JADX_MCP_JAR": "${V0ID_ROOT}/02_plugins_automations_rules/mcp-gateway/rea-tools/android/jadx-headless-mcp-0.7.1-all.jar"
+  },
   "capabilities": [
     "binary_analysis",
-    "decompile_functions",
+    "ghidra_decompile",
+    "android_jadx_analysis",
+    "dotnet_static_analysis",
     "wasm_interface_compare",
     "game_package_inspection",
     "evidence_ledger"
