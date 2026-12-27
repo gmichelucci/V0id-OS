@@ -1,7 +1,6 @@
 import assert from 'node:assert';
 import http from 'node:http';
 import { OmniRouter, Gatekeeper } from './index.js';
-import { normalizeSessionId, isJulesConfigured } from './jules.js';
 import { findLlamaServer, getLocalEngineStatus } from './local_engine.js';
 import { RateLimitError, TOOL_DEFINITIONS, discoverLocalModels } from './providers.js';
 import { tools } from '../v0id-cli/tools.js';
@@ -169,16 +168,11 @@ try {
   if (prevOmniUrl === undefined) delete process.env.OMNIROUTE_URL;
   else process.env.OMNIROUTE_URL = prevOmniUrl;
 
-  // Google Jules client session ID validation & config check
-  assert.strictEqual(normalizeSessionId('sessions/abc_123'), 'abc_123');
-  assert.strictEqual(normalizeSessionId('xyz-99'), 'xyz-99');
-  assert.throws(() => normalizeSessionId('../etc/passwd'), /inválido/i);
-  assert.strictEqual(typeof isJulesConfigured(), 'boolean');
   const leStatus = getLocalEngineStatus();
   assert.strictEqual(typeof leStatus.runtimeInstalled, 'boolean');
   assert.strictEqual(Array.isArray(leStatus.models), true);
   assert(findLlamaServer(), 'Portable llama-server.exe must be detected after installation');
-  console.log('[TEST] OmniRoute local proxy, Google Jules & embedded llama-server helpers verified!');
+  console.log('[TEST] OmniRoute local proxy & embedded llama-server helpers verified!');
 } finally {
   mockServer.close();
 }

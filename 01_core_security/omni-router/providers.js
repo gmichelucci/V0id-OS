@@ -1,6 +1,5 @@
 // OmniRoute Real Providers Engine with Native Tool Calling & Parameter Normalization
 import { execFileSync } from 'node:child_process';
-import { createJulesSession, isJulesConfigured } from './jules.js';
 
 export class RateLimitError extends Error {
   constructor(provider, message, retryAfterSec = 65) {
@@ -602,25 +601,6 @@ export function callAgyCli(prompt) {
   } catch (err) {
     throw new Error(`agy CLI execution failed: ${err.message}`);
   }
-}
-
-export async function callJules(prompt, options = {}) {
-  if (!isJulesConfigured()) {
-    throw new Error('JULES_API_KEY não configurada no .env. Gere em https://jules.google.com/settings ou use o painel ☁️ Jules.');
-  }
-  const session = await createJulesSession({
-    prompt,
-    title: options.title || '',
-    source: options.source || '',
-    branch: options.branch || 'main',
-    requirePlanApproval: options.requirePlanApproval !== false,
-    autoCreatePr: options.autoCreatePr !== false
-  });
-  return {
-    text: `☁️ **Tarefa delegada ao Google Jules**\n- **Sessão:** \`${session.id || session.name}\`\n- **Estado:** \`${session.state || 'QUEUED'}\`\n${session.url ? `- **Link:** ${session.url}` : ''}`,
-    session,
-    toolCalls: []
-  };
 }
 
 const LOCAL_VISION_RE = /llava|vision|[-_]vl\b|minicpm-v|gemma-?3|gemma-?4|pixtral|moondream|bakllava|qwen[\d.]*-vl/i;

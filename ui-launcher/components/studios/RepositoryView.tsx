@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import JulesDrawer from '../JulesDrawer';
 
 type GitCmd = 'status' | 'diff' | 'log' | 'init' | 'commit' | 'push' | 'pull' | 'branches' | 'checkout' | 'create_branch' | 'stash' | 'stash_pop' | 'remotes' | 'suggest_commit';
 
@@ -21,7 +20,6 @@ export default function RepositoryView({
   const [currentBranch, setCurrentBranch] = useState('');
   const [newBranchName, setNewBranchName] = useState('');
   const [showNewBranch, setShowNewBranch] = useState(false);
-  const [julesOpen, setJulesOpen] = useState(false);
 
   const [gdrivePath, setGdrivePath] = useState('');
   const [gdriveSyncing, setGdriveSyncing] = useState(false);
@@ -171,12 +169,6 @@ export default function RepositoryView({
             Operações Git reais sem shell injection (branches, pull, stash, commit assistido por IA) + espelhamento recursivo de backup.
           </p>
         </div>
-        <button
-          onClick={() => setJulesOpen(true)}
-          className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-3.5 py-2 rounded-xl transition cursor-pointer shrink-0"
-        >
-          ☁️ Delegar ao Jules (Cloud PRs)
-        </button>
       </div>
 
       {/* Split-Screen 50/50 */}
@@ -326,13 +318,6 @@ export default function RepositoryView({
           </div>
         </div>
       </div>
-
-      <JulesDrawer
-        open={julesOpen}
-        onClose={() => setJulesOpen(false)}
-        activeProject={activeProject}
-        projectId={projectSlug}
-      />
     </div>
   );
 }

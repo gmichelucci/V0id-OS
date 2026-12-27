@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import MarkdownRenderer from '../MarkdownRenderer';
 import BlackHoleIcon from '../icons/BlackHoleIcon';
 import VisualDiffModal from '../VisualDiffModal';
-import JulesDrawer from '../JulesDrawer';
 import IntegratedTerminalDrawer from '../IntegratedTerminalDrawer';
 import ProjectFileTree, { RepoFileItem } from '../ProjectFileTree';
 import PluginsMcpAuditView from './PluginsMcpAuditView';
@@ -73,7 +72,6 @@ const SLASH_COMMANDS = [
   { cmd: '/compact', desc: 'Compactar histórico com resumo executivo', icon: '📦' },
   { cmd: '/repo', desc: 'Mostrar pasta física e status do workspace', icon: '📁' },
   { cmd: '/mcp', desc: 'Abrir Gateway de Plugins & Servidores MCP', icon: '🔌' },
-  { cmd: '/jules', desc: 'Delegar tarefa assíncrona / PR ao Google Jules', icon: '☁️' },
   { cmd: '/rea', desc: 'Ativar especialista REA (Ghidra/JADX/Binários)', icon: '🔬' },
   { cmd: '/godot', desc: 'Ativar especialista Godot 4.3 (GDScript/.tscn/headless)', icon: '🎮' },
   { cmd: '/blender', desc: 'Ativar especialista Blender 4.x (bpy/.blend/.glb)', icon: '🎨' },
@@ -206,9 +204,8 @@ export default function GlobalChatView({
   const [slashSuggestions, setSlashSuggestions] = useState<Array<{ cmd: string; desc: string; icon: string }>>([]);
   const [slashIndex, setSlashIndex] = useState(0);
 
-  // Diffs, Terminal, Jules & Live Tools
+  // Diffs, Terminal & Live Tools
   const [diffModalOpen, setDiffModalOpen] = useState(false);
-  const [julesOpen, setJulesOpen] = useState(false);
   const [hibernations, setHibernations] = useState<Array<{ provider: string; hibernating_until?: number }>>([]);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [liveToolSteps, setLiveToolSteps] = useState<Array<{
@@ -768,9 +765,6 @@ export default function GlobalChatView({
       setActiveView('customizations');
       setCustomTab('plugins');
       setInputVal('');
-    } else if (cmd === '/jules') {
-      setJulesOpen(true);
-      setInputVal('');
     } else {
       setInputVal(cmd + ' ');
     }
@@ -910,11 +904,6 @@ export default function GlobalChatView({
       setActiveView('customizations');
       setCustomTab('plugins');
       setInputVal('');
-      return;
-    }
-    if (cleanCmd === '/jules' || cleanCmd.startsWith('/jules ')) {
-      setJulesOpen(true);
-      setInputVal(textToSend.replace(/^\/jules\s*/i, '').trim());
       return;
     }
 
@@ -1834,15 +1823,6 @@ export default function GlobalChatView({
                 )}
                 <button
                   type="button"
-                  onClick={() => setJulesOpen(true)}
-                  title="Delegar tarefa assíncrona ou Pull Request ao Google Jules"
-                  className="flex text-xs px-2 py-1 rounded-lg transition items-center gap-1 cursor-pointer border bg-indigo-950/50 hover:bg-indigo-900/60 text-indigo-300 border-indigo-700/50"
-                >
-                  <span>☁️</span>
-                  <span className="hidden sm:inline font-mono text-[11px]">Jules</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => { setActiveView('customizations'); setCustomTab('plugins'); }}
                   title="Abrir Gateway MCP & Plugins"
                   className={`flex text-xs px-2 py-1 rounded-lg transition items-center gap-1 cursor-pointer border ${
@@ -2397,15 +2377,6 @@ export default function GlobalChatView({
         projectId={selectedProjectId}
         projectName={currentProjectObj.name}
         onRollback={handleRollbackSnapshot}
-      />
-
-      {/* Drawer Google Jules (API v1alpha) */}
-      <JulesDrawer
-        open={julesOpen}
-        onClose={() => setJulesOpen(false)}
-        activeProject={currentProjectObj.name}
-        projectId={selectedProjectId}
-        initialPrompt={inputVal}
       />
     </div>
   );

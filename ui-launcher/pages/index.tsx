@@ -31,7 +31,7 @@ const APPS: AppItem[] = [
     category: 'Controle',
     icon: '💬',
     desc: 'Orquestrador ReAct com IA Local embutida (Qwen3 8B) e especialistas REA, Godot e Blender.',
-    status: 'OmniRoute + Qwen3 8B + Jules',
+    status: 'OmniRoute + Qwen3 8B + REA/Godot',
     glowClass: 'glow-controle'
   },
   {
