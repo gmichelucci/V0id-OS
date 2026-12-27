@@ -219,7 +219,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ success: true, locked: next.includes(lockKey), lockedFiles: next });
     }
 
-    // 0.2 EXCLUIR ATIVO GERADO (RESPEITA TRAVA DO COFRE!)
+    // 0.2 EXCLUIR ATIVO GERADO (RESPEITA TRAVA DO COFRE + LIMPA CÓPIA ESPELHADA & REFERÊNCIAS!)
     if (action === 'delete_asset') {
       const base = path.basename(String(targetFilename || ''));
       if (!base) return res.status(400).json({ error: 'filename obrigatório' });
@@ -232,6 +232,36 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(404).json({ success: false, error: 'Arquivo não encontrado em public/generated.' });
       }
       fs.unlinkSync(target);
+
+      // Remove também cópias espelhadas em projetos/<proj>/assets/{images,audio,videos}/<base> e projetos/global/assets/
+      const projDir = await resolveProjectDir(projectId);
+      const mirrorDirs = [
+        projDir ? path.join(projDir, 'assets', 'images') : '',
+        projDir ? path.join(projDir, 'assets', 'audio') : '',
+        projDir ? path.join(projDir, 'assets', 'videos') : '',
+        projDir ? path.join(projDir, 'output') : '',
+        path.join(path.dirname(GENERATED_DIR), '..', '..', 'projetos', 'global', 'assets', 'images'),
+        path.join(path.dirname(GENERATED_DIR), '..', '..', 'projetos', 'global', 'assets', 'audio'),
+        path.join(path.dirname(GENERATED_DIR), '..', '..', 'projetos', 'global', 'assets', 'videos')
+      ].filter(Boolean);
+      for (const dir of mirrorDirs) {
+        const mirrored = safeResolve(dir, base);
+        if (mirrored && fs.existsSync(mirrored)) {
+          try { fs.unlinkSync(mirrored); } catch {}
+        }
+      }
+
+      // Remove da lista do projeto e limpa referenceImage se apontava para o arquivo excluído
+      const assetsKey = `omnimedia_assets_${projectId}`;
+      const curAssets: string[] = nexus.getSetting(assetsKey, []) || [];
+      if (curAssets.includes(base)) {
+        nexus.setSetting(assetsKey, curAssets.filter(x => x !== base));
+      }
+      const curCons: ConsistencyProfile | null = nexus.getSetting(`omnimedia_consistency_${projectId}`, null);
+      if (curCons && curCons.referenceImage === `/generated/${base}`) {
+        nexus.setSetting(`omnimedia_consistency_${projectId}`, { ...curCons, referenceImage: '' });
+      }
+
       return res.status(200).json({ success: true, message: `Ativo "${base}" excluído.` });
     }
 

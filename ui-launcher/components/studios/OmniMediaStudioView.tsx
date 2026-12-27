@@ -198,7 +198,13 @@ export default function OmniMediaStudioView({
       });
       const data = await res.json();
       showToast(data.success ? data.message : `⚠️ ${data.error}`);
-      if (data.success) loadLibrary();
+      if (data.success) {
+        const deletedUrl = `/generated/${filename}`;
+        setTimelineScenes(prev => prev.filter(s => s.imageUrl !== deletedUrl));
+        setVideoSourceImage(prev => (prev === deletedUrl ? '' : prev));
+        setTimelineAudioUrl(prev => (prev === deletedUrl ? '' : prev));
+        loadLibrary();
+      }
     } catch (e: any) {
       showToast(`Erro: ${e.message}`);
     }
@@ -675,6 +681,18 @@ export default function OmniMediaStudioView({
                           📌
                         </button>
                         <a href={img.url} target="_blank" rel="noopener noreferrer" className="text-amber-400 px-1">↗</a>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAsset(img.name)}
+                          title={img.locked ? 'Travado no Cofre (destrave na aba Cofre antes de excluir)' : 'Excluir imagem permanentemente'}
+                          className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                            img.locked
+                              ? 'bg-[#141420] text-gray-600'
+                              : 'bg-rose-950/50 hover:bg-rose-800/70 text-rose-300'
+                          }`}
+                        >
+                          🗑️
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -734,6 +752,14 @@ export default function OmniMediaStudioView({
                           🎞️ Usar na Timeline
                         </button>
                         <a href={a.url} download className="text-amber-400 text-[11px]">Baixar .wav</a>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAsset(a.name)}
+                          title={a.locked ? 'Travado no Cofre' : 'Excluir áudio permanentemente'}
+                          className="text-[11px] px-1.5 py-0.5 rounded bg-rose-950/50 hover:bg-rose-800/70 text-rose-300 cursor-pointer"
+                        >
+                          🗑️
+                        </button>
                       </div>
                     </div>
                     <audio src={a.url} controls className="w-full h-8" />
@@ -891,9 +917,19 @@ export default function OmniMediaStudioView({
                 {videos.map(v => (
                   <div key={v.name} className="bg-[#090912] border border-[#1a1a26] rounded-xl overflow-hidden">
                     <video src={v.url} controls className="w-full max-h-64 bg-black" />
-                    <div className="p-2 flex items-center justify-between text-[11px] font-mono">
+                    <div className="p-2 flex items-center justify-between gap-2 text-[11px] font-mono">
                       <span className="truncate text-cyan-300">{v.name}</span>
-                      <a href={v.url} download className="text-amber-400">Baixar .mp4</a>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <a href={v.url} download className="text-amber-400">Baixar .mp4</a>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAsset(v.name)}
+                          title={v.locked ? 'Travado no Cofre' : 'Excluir vídeo permanentemente'}
+                          className="px-1.5 py-0.5 rounded bg-rose-950/50 hover:bg-rose-800/70 text-rose-300 cursor-pointer"
+                        >
+                          🗑️
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
