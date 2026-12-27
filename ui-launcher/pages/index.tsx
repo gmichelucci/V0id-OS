@@ -162,9 +162,13 @@ export default function LauncherPage() {
   const [activeProjectId, setActiveProjectId] = useState('global');
   const [selectedStudio, setSelectedStudio] = useState<AppItem | null>(null);
 
-  // 3D Orbital Carousel State
-  const [rotation, setRotation] = useState(0);
-  const [targetRotation, setTargetRotation] = useState(0);
+  // 3D Orbital Carousel State (imperative DOM transforms = 0 React re-renders while spinning)
+  const rotationRef = useRef(0);
+  const targetRotationRef = useRef(0);
+  const orbitRafRef = useRef<number | null>(null);
+  const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const [frontIndex, setFrontIndex] = useState(0);
+  const frontIndexRef = useRef(0);
   const isDraggingRef = useRef(false);
   const startXRef = useRef(0);
   const lastRotRef = useRef(0);
@@ -226,42 +230,67 @@ export default function LauncherPage() {
     }
   }, []);
 
-  // Spotlight radial que segue o mouse
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      const xPercent = (e.clientX / window.innerWidth) * 100;
-      const yPercent = (e.clientY / window.innerHeight) * 100;
-      document.documentElement.style.setProperty('--mouse-x', `${xPercent}%`);
-      document.documentElement.style.setProperty('--mouse-y', `${yPercent}%`);
-    };
-    window.addEventListener('mousemove', handleMouseMove);
-    return () => window.removeEventListener('mousemove', handleMouseMove);
-  }, []);
+  // Aplica posições 3D diretamente nos nós DOM (60fps travado, zero re-render React)
+  const applyOrbitTransforms = (rot: number) => {
+    const total = APPS.length;
+    const radiusX = 540;
+    const radiusZ = 300;
+    let bestIdx = 0;
+    let bestNormZ = -1;
 
-  // Smooth Rotation Interpolation (para o rAF assim que estabiliza — zero gasto em idle)
+    for (let idx = 0; idx < total; idx++) {
+      const el = cardRefs.current[idx];
+      const angle = (idx / total) * 2 * Math.PI + rot;
+      const x = Math.sin(angle) * radiusX;
+      const z = Math.cos(angle) * radiusZ;
+      const y = Math.cos(angle * 2) * 12;
+      const normZ = (z + radiusZ) / (2 * radiusZ);
+      if (normZ > bestNormZ) {
+        bestNormZ = normZ;
+        bestIdx = idx;
+      }
+      if (!el) continue;
+      const scale = 0.82 + normZ * 0.32;
+      const opacity = 0.85 + normZ * 0.15;
+      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${scale.toFixed(3)})`;
+      el.style.opacity = opacity.toFixed(3);
+      el.style.zIndex = String(40 + Math.round(normZ * 60));
+    }
+
+    if (bestIdx !== frontIndexRef.current) {
+      frontIndexRef.current = bestIdx;
+      setFrontIndex(bestIdx);
+    }
+  };
+
+  const kickOrbitLoop = () => {
+    if (orbitRafRef.current !== null) return;
+    const step = () => {
+      const diff = targetRotationRef.current - rotationRef.current;
+      if (Math.abs(diff) < 0.0008) {
+        rotationRef.current = targetRotationRef.current;
+        applyOrbitTransforms(rotationRef.current);
+        orbitRafRef.current = null;
+        return;
+      }
+      rotationRef.current += diff * 0.14;
+      applyOrbitTransforms(rotationRef.current);
+      orbitRafRef.current = requestAnimationFrame(step);
+    };
+    orbitRafRef.current = requestAnimationFrame(step);
+  };
+
   useEffect(() => {
-    let animId: number | null = null;
-    const loop = () => {
-      let settled = false;
-      setRotation(prev => {
-        const diff = targetRotation - prev;
-        if (Math.abs(diff) < 0.0005) {
-          settled = true;
-          return targetRotation;
-        }
-        return prev + diff * 0.09;
-      });
-      if (!settled) {
-        animId = requestAnimationFrame(loop);
-      } else {
-        animId = null;
+    if (!selectedStudio) {
+      applyOrbitTransforms(rotationRef.current);
+    }
+    return () => {
+      if (orbitRafRef.current !== null) {
+        cancelAnimationFrame(orbitRafRef.current);
+        orbitRafRef.current = null;
       }
     };
-    animId = requestAnimationFrame(loop);
-    return () => {
-      if (animId !== null) cancelAnimationFrame(animId);
-    };
-  }, [targetRotation]);
+  }, [selectedStudio]);
 
   // Keyboard navigation: Left and Right arrows (desativado quando modal ou estúdio está aberto)
   useEffect(() => {
@@ -270,9 +299,11 @@ export default function LauncherPage() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowLeft') {
-        setTargetRotation(r => r + (2 * Math.PI) / APPS.length);
+        targetRotationRef.current += (2 * Math.PI) / APPS.length;
+        kickOrbitLoop();
       } else if (e.key === 'ArrowRight') {
-        setTargetRotation(r => r - (2 * Math.PI) / APPS.length);
+        targetRotationRef.current -= (2 * Math.PI) / APPS.length;
+        kickOrbitLoop();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -280,191 +311,131 @@ export default function LauncherPage() {
   }, [selectedStudio, newProjectModal]);
 
   // =========================================================================
-  // 60fps 4K Photorealistic Gargantua Black Hole Canvas Renderer
-  // Relativistic Doppler beaming, photon ring, and gravitational lensing
+  // Lightweight 30fps Starfield + Accretion Particles (zero shadowBlur, DPR=1)
   // =========================================================================
   useEffect(() => {
+    if (selectedStudio) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
-    let animId: number;
-    let t = 0;
+    let animId = 0;
+    let w = 0;
+    let h = 0;
+    let cx = 0;
+    let cy = 0;
+    let Rs = 120;
+    let cachedGlow: CanvasGradient | null = null;
 
-    // Handle high-DPI (4K / Retina) crispness
+    const rawStars = Array.from({ length: 85 }, () => ({
+      nx: Math.random(),
+      ny: Math.random(),
+      x: 0,
+      y: 0,
+      size: 0.7 + Math.random() * 1.3,
+      alpha: 0.25 + Math.random() * 0.55
+    }));
+
+    const plasmaColors = [
+      'rgba(255, 255, 255, 0.85)',
+      'rgba(251, 191, 36, 0.85)',
+      'rgba(245, 158, 11, 0.8)',
+      'rgba(239, 68, 68, 0.75)',
+      'rgba(56, 189, 248, 0.8)'
+    ];
+    const particles = Array.from({ length: 55 }, () => ({
+      r: 100 + Math.random() * 280,
+      angle: Math.random() * Math.PI * 2,
+      speed: 0.012 + Math.random() * 0.022,
+      size: 1 + Math.random() * 1.8,
+      color: plasmaColors[Math.floor(Math.random() * plasmaColors.length)]
+    }));
+
     const resizeCanvas = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = parent.clientWidth;
-      const h = parent.clientHeight;
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      w = parent.clientWidth;
+      h = parent.clientHeight;
+      canvas.width = w;
+      canvas.height = h;
+      cx = w / 2;
+      cy = h / 2;
+      Rs = Math.min(w, h) * 0.17;
+      cachedGlow = ctx.createRadialGradient(cx, cy, Rs * 0.8, cx, cy, Rs * 3.2);
+      cachedGlow.addColorStop(0, 'rgba(245, 158, 11, 0.18)');
+      cachedGlow.addColorStop(0.4, 'rgba(234, 88, 12, 0.08)');
+      cachedGlow.addColorStop(1, 'rgba(3, 3, 8, 0)');
+      for (const s of rawStars) {
+        const sx = s.nx * w;
+        const sy = s.ny * h;
+        const dx = sx - cx;
+        const dy = sy - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > Rs && dist < Rs * 3.5) {
+          const defl = (Rs * Rs) / (dist * 1.8);
+          s.x = sx + (dx / dist) * defl;
+          s.y = sy + (dy / dist) * defl;
+        } else {
+          s.x = sx;
+          s.y = sy;
+        }
+      }
     };
 
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
 
-    // Deep cosmic background stars
-    const stars: { x: number; y: number; size: number; baseAlpha: number; phase: number }[] = [];
-    for (let i = 0; i < 180; i++) {
-      stars.push({
-        x: Math.random(),
-        y: Math.random(),
-        size: 0.6 + Math.random() * 1.5,
-        baseAlpha: 0.2 + Math.random() * 0.7,
-        phase: Math.random() * Math.PI * 2
-      });
-    }
+    let lastFrame = 0;
+    const render = (now: number) => {
+      animId = requestAnimationFrame(render);
+      if (document.hidden || w === 0 || h === 0 || now - lastFrame < 33) return;
+      lastFrame = now;
 
-    // Infalling relativistic plasma particles
-    const particles: {
-      r: number;
-      angle: number;
-      speed: number;
-      size: number;
-      color: string;
-      trail: number;
-    }[] = [];
-
-    const plasmaColors = [
-      'rgba(255, 255, 255, 0.95)',
-      'rgba(251, 191, 36, 0.95)',
-      'rgba(245, 158, 11, 0.9)',
-      'rgba(239, 68, 68, 0.85)',
-      'rgba(56, 189, 248, 0.9)',
-      'rgba(217, 119, 6, 0.8)'
-    ];
-
-    for (let i = 0; i < 140; i++) {
-      particles.push({
-        r: 100 + Math.random() * 320,
-        angle: Math.random() * Math.PI * 2,
-        speed: 0.008 + Math.random() * 0.018,
-        size: 1 + Math.random() * 2.2,
-        color: plasmaColors[Math.floor(Math.random() * plasmaColors.length)],
-        trail: 0.04 + Math.random() * 0.08
-      });
-    }
-
-    const render = () => {
-      if (document.hidden) {
-        animId = requestAnimationFrame(render);
-        return;
-      }
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      const w = parent.clientWidth;
-      const h = parent.clientHeight;
-      if (w === 0 || h === 0) {
-        animId = requestAnimationFrame(render);
-        return;
-      }
-      const cx = w / 2;
-      const cy = h / 2;
-      t += 0.016;
-
-      ctx.clearRect(0, 0, w, h);
-
-      // Deep space void background
       ctx.fillStyle = '#030308';
       ctx.fillRect(0, 0, w, h);
 
-      // Schwarzschild radius (Event Horizon)
-      const Rs = Math.min(w, h) * 0.17; // Perfect 4K proportions
-
-      // 1. STARS WITH GRAVITATIONAL DEFLECTION
-      for (const s of stars) {
-        const sx = s.x * w;
-        const sy = s.y * h;
-        const dx = sx - cx;
-        const dy = sy - cy;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-
-        // Einstein ring gravitational light bending
-        let renderX = sx;
-        let renderY = sy;
-        if (dist > Rs && dist < Rs * 3.8) {
-          const deflection = (Rs * Rs) / (dist * 1.8);
-          renderX += (dx / dist) * deflection;
-          renderY += (dy / dist) * deflection;
-        }
-
-        const flicker = Math.sin(t * 1.5 + s.phase) * 0.2;
-        const alpha = Math.max(0.1, Math.min(1, s.baseAlpha + flicker));
-        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-        ctx.beginPath();
-        ctx.arc(renderX, renderY, s.size, 0, Math.PI * 2);
-        ctx.fill();
+      if (cachedGlow) {
+        ctx.fillStyle = cachedGlow;
+        ctx.fillRect(0, 0, w, h);
       }
 
-      // 2. OUTER ATMOSPHERIC GRAVITATIONAL GLOW (NEBULA BLOOM)
-      const outerGlow = ctx.createRadialGradient(cx, cy, Rs * 0.8, cx, cy, Rs * 3.6);
-      outerGlow.addColorStop(0, 'rgba(245, 158, 11, 0.25)');
-      outerGlow.addColorStop(0.35, 'rgba(234, 88, 12, 0.12)');
-      outerGlow.addColorStop(0.7, 'rgba(126, 34, 206, 0.06)');
-      outerGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = outerGlow;
-      ctx.beginPath();
-      ctx.arc(cx, cy, Rs * 3.6, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      for (const s of rawStars) {
+        ctx.fillRect(s.x, s.y, s.size, s.size);
+      }
 
-      // 3. SWIRLING RELATIVISTIC PLASMA PARTICLES AROUND THE LOGO SINGULARITY
       for (const p of particles) {
-        // Relativistic Keplerian orbital acceleration: faster closer to Rs
-        const speedMultiplier = 1 + Math.pow(Rs / Math.max(Rs * 0.9, p.r), 1.3) * 1.8;
-        p.angle += p.speed * speedMultiplier;
-        p.r -= 0.14; // Gravitational infalling flow
-
-        if (p.r < Rs * 0.9) {
-          p.r = Rs * 3.0 + Math.random() * (Rs * 0.8);
-        }
-
-        // Tilted orbital plane coordinates
+        const mult = 1 + (Rs / Math.max(Rs * 0.9, p.r)) * 1.6;
+        p.angle += p.speed * mult;
+        p.r -= 0.22;
+        if (p.r < Rs * 0.9) p.r = Rs * 2.9 + Math.random() * (Rs * 0.7);
         const px = cx + Math.cos(p.angle) * p.r * 1.48;
         const py = cy + Math.sin(p.angle) * p.r * 0.38 - Math.cos(p.angle) * 8;
-
-        ctx.beginPath();
-        ctx.arc(px, py, p.size, 0, Math.PI * 2);
         ctx.fillStyle = p.color;
-        ctx.shadowBlur = 6;
-        ctx.shadowColor = p.color;
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        ctx.fillRect(px, py, p.size, p.size);
       }
-
-      animId = requestAnimationFrame(render);
     };
 
-    if (selectedStudio) {
-      return () => {
-        window.removeEventListener('resize', resizeCanvas);
-      };
-    }
-
     animId = requestAnimationFrame(render);
-
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', resizeCanvas);
     };
   }, [selectedStudio]);
 
-  // Carousel Interactions (Wheel & Drag — bloqueado enquanto modal estiver aberto)
+  // Carousel Interactions (Wheel & Drag — zero React state updates during motion)
   const handleWheel = (e: React.WheelEvent) => {
     if (newProjectModal) return;
-    setTargetRotation(r => r + e.deltaY * 0.0022);
+    targetRotationRef.current += e.deltaY * 0.0022;
+    kickOrbitLoop();
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (newProjectModal) return;
     isDraggingRef.current = true;
     startXRef.current = e.clientX;
-    lastRotRef.current = targetRotation;
+    lastRotRef.current = targetRotationRef.current;
     dragDistanceRef.current = 0;
   };
 
@@ -472,7 +443,8 @@ export default function LauncherPage() {
     if (!isDraggingRef.current) return;
     const deltaX = e.clientX - startXRef.current;
     dragDistanceRef.current = Math.abs(deltaX);
-    setTargetRotation(lastRotRef.current + deltaX * 0.0035);
+    targetRotationRef.current = lastRotRef.current + deltaX * 0.0035;
+    kickOrbitLoop();
   };
 
   const handlePointerUp = () => {
@@ -481,7 +453,8 @@ export default function LauncherPage() {
 
   const spinOrbit = (direction: 'left' | 'right') => {
     const step = (2 * Math.PI) / APPS.length;
-    setTargetRotation(r => r + (direction === 'left' ? step : -step));
+    targetRotationRef.current += direction === 'left' ? step : -step;
+    kickOrbitLoop();
   };
 
   // Criação real de projeto
@@ -603,11 +576,6 @@ export default function LauncherPage() {
     );
   }
 
-  // Dimensões orbitais com profundidade real
-  const TOTAL_APPS = APPS.length;
-  const RADIUS_X = 540;
-  const RADIUS_Z = 300;
-
   return (
     <div
       ref={containerRef}
@@ -627,7 +595,7 @@ export default function LauncherPage() {
       {/* =========================================================================
           HEADER SUPERIOR COM ÍCONE OFICIAL DO BURACO NEGRO V0ID
          ========================================================================= */}
-      <header className="h-16 px-8 flex items-center justify-between border-b border-white/[0.07] bg-[#05050b]/80 backdrop-blur-xl flex-shrink-0 z-30">
+      <header className="h-16 px-8 flex items-center justify-between border-b border-white/[0.07] bg-[#06060d]/95 flex-shrink-0 z-30">
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-3">
             <BlackHoleIcon className="w-7 h-7" />
@@ -637,7 +605,7 @@ export default function LauncherPage() {
           </div>
 
           {/* Seletor Global de Projeto (Clean Slate) */}
-          <div className="flex items-center gap-2 bg-white/[0.04] border border-white/[0.1] rounded-xl px-3 py-1.5 shadow-inner backdrop-blur-md">
+          <div className="flex items-center gap-2 bg-white/[0.04] border border-white/[0.1] rounded-xl px-3 py-1.5 shadow-inner">
             <span className="text-xs text-gray-400 font-medium">Projeto:</span>
             <select
               value={activeProjectId}
@@ -736,7 +704,7 @@ export default function LauncherPage() {
         {/* Botões Laterais Sutis de Navegação na Órbita */}
         <button
           onClick={e => { e.stopPropagation(); spinOrbit('left'); }}
-          className="absolute left-6 w-11 h-11 rounded-2xl bg-[#0e0e18]/80 hover:bg-amber-600/30 border border-white/[0.1] hover:border-amber-400 text-gray-300 hover:text-white flex items-center justify-center text-xl transition backdrop-blur-md shadow-2xl cursor-pointer"
+          className="absolute left-6 w-11 h-11 rounded-2xl bg-[#0e0e18]/95 hover:bg-amber-600/30 border border-white/[0.1] hover:border-amber-400 text-gray-300 hover:text-white flex items-center justify-center text-xl transition-colors shadow-xl cursor-pointer"
           style={{ zIndex: 20 }}
           title="Girar para a esquerda"
         >
@@ -745,7 +713,7 @@ export default function LauncherPage() {
 
         <button
           onClick={e => { e.stopPropagation(); spinOrbit('right'); }}
-          className="absolute right-6 w-11 h-11 rounded-2xl bg-[#0e0e18]/80 hover:bg-amber-600/30 border border-white/[0.1] hover:border-amber-400 text-gray-300 hover:text-white flex items-center justify-center text-xl transition backdrop-blur-md shadow-2xl cursor-pointer"
+          className="absolute right-6 w-11 h-11 rounded-2xl bg-[#0e0e18]/95 hover:bg-amber-600/30 border border-white/[0.1] hover:border-amber-400 text-gray-300 hover:text-white flex items-center justify-center text-xl transition-colors shadow-xl cursor-pointer"
           style={{ zIndex: 20 }}
           title="Girar para a direita"
         >
@@ -760,31 +728,15 @@ export default function LauncherPage() {
           style={{ zIndex: 1 }}
         >
           {APPS.map((app, idx) => {
-            const angle = (idx / TOTAL_APPS) * 2 * Math.PI + rotation;
-            const x = Math.sin(angle) * RADIUS_X;
-            const z = Math.cos(angle) * RADIUS_Z;
-            const y = Math.cos(angle * 2) * 12;
-
-            // Normalized depth: 0 (furthest back) to 1 (frontmost)
-            const normZ = (z + RADIUS_Z) / (2 * RADIUS_Z);
-            const scale = 0.82 + normZ * 0.32;
-            const opacity = 0.85 + normZ * 0.15;
-
-            // Todos os cards orbitam SOBRE o buraco negro (zIndex > 40)
-            const cardZIndex = 40 + Math.round(normZ * 60);
-            const isFrontCard = normZ > 0.85;
+            const isFrontCard = idx === frontIndex;
 
             return (
               <div
                 key={app.id}
+                ref={el => { cardRefs.current[idx] = el; }}
                 onClick={() => handleCardClick(app)}
-                style={{
-                  transform: `translate3d(${x}px, ${y}px, ${z}px) scale(${scale})`,
-                  opacity,
-                  zIndex: cardZIndex
-                }}
-                className={`absolute w-60 h-44 glass-card-3d rounded-2xl p-4 flex flex-col justify-between cursor-pointer pointer-events-auto transition-all duration-150 group ${
-                  isFrontCard ? `${app.glowClass} ring-1 ring-amber-400/40 scale-105` : ''
+                className={`absolute w-60 h-44 glass-card-3d rounded-2xl p-4 flex flex-col justify-between cursor-pointer pointer-events-auto group ${
+                  isFrontCard ? `${app.glowClass} ring-1 ring-amber-400/40` : ''
                 }`}
               >
                 {/* Top: Ícone + Categoria */}
@@ -827,7 +779,7 @@ export default function LauncherPage() {
         </div>
 
         {/* Rodapé Indicativo */}
-        <div className="absolute bottom-4 z-40 flex items-center gap-3 text-xs text-gray-500 font-mono bg-[#080810]/70 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/[0.06]">
+        <div className="absolute bottom-4 z-40 flex items-center gap-3 text-xs text-gray-500 font-mono bg-[#080810]/92 px-4 py-1.5 rounded-full border border-white/[0.06]">
           <span>🖱️ Roda do Mouse ou Arraste para Girar</span>
           <span>•</span>
           <span>⌨️ Setas ← / →</span>
