@@ -27,7 +27,12 @@ echo =========================================================================
 rem Aguarda a porta 3000 ficar pronta antes de abrir a janela (sem timeout /t nem aspas quebradas)
 start "" /b powershell.exe -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 120;$i++){ try{ $t=New-Object Net.Sockets.TcpClient; $t.Connect('127.0.0.1',3000); $t.Close(); break }catch{}; Start-Sleep -Milliseconds 500 }; $b=$env:BROWSER_APP; if($b -and (Test-Path $b)){ Start-Process -FilePath $b -ArgumentList '--app=http://localhost:3000' } else { Start-Process 'http://localhost:3000' }"
 
-"%NODE_EXE%" node_modules\next\dist\bin\next dev -H 127.0.0.1 -p 3000
+set "NEXT_MODE=start"
+if /i "%~1"=="--dev" set "NEXT_MODE=dev"
+if not exist ".next\BUILD_ID" set "NEXT_MODE=dev"
+
+echo   Modo: next %NEXT_MODE%
+"%NODE_EXE%" node_modules\next\dist\bin\next %NEXT_MODE% -H 127.0.0.1 -p 3000
 exit /b %errorlevel%
 
 :open_now

@@ -472,7 +472,16 @@ $synth.Dispose()
           message: `Timeline renderizada com sucesso (${cleanScenes.length} cena(s)): ${finalName}`
         });
       } finally {
-        try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+        try {
+          const resolvedTmp = path.resolve(tmpDir);
+          const osTmpRoot = path.resolve(os.tmpdir());
+          if (resolvedTmp.startsWith(osTmpRoot + path.sep) && fs.existsSync(resolvedTmp)) {
+            for (const f of fs.readdirSync(resolvedTmp)) {
+              try { fs.unlinkSync(path.join(resolvedTmp, f)); } catch {}
+            }
+            fs.rmdirSync(resolvedTmp);
+          }
+        } catch {}
       }
     }
 

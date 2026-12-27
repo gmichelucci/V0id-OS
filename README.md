@@ -30,12 +30,15 @@
 
 ## 🌟 Visão Geral & Recursos Principais
 
-* **🔄 OmniRoute — Roteamento Inteligente Resiliente:** Roteador com tolerância a falhas e chaveamento automático entre múltiplos provedores em caso de limite de taxa (*429 Rate Limit*). Suporta streaming SSE em tempo real, cálculo dinâmico de latência e balanceamento inteligente entre Gemini, Groq, Cerebras, OpenRouter e instâncias locais.
-* **🎬 Workstation Multimodal Unificada (OmniMedia Studio):** Esteiras integradas para síntese neural de imagens em alta resolução (FLUX.1), clonagem e geração de voz ultra-expressiva (*F5-TTS / Kokoro*), composição de vídeo programático (*Remotion + FFmpeg*) e conversão 3D (TRELLIS + Blender headless).
-* **🔒 Cofre de Consistência (`nexus.db`):** Banco relacional SQLite local de alta performance (`node:sqlite`) que trava seeds de rostos (IP-Adapter), perfis de voz e identidades visuais de personagens entre múltiplos episódios e mídias.
-* **🎮 Game & Code Studio Integrados:** Suporte para fluxos de desenvolvimento de software, editor com Prompt Improver, terminal nativo integrado, visualizador de diffs lado a lado e viewport 2D/3D compatível com pipelines Godot, Phaser e Blender.
-* **🛡️ Arquitetura Zero-Leak Soberana:** Seus dados, histórico de conversas, credenciais e arquivos de projeto nunca saem da sua máquina sem a sua autorização explícita. Zero telemetria, zero dependência de serviços fechados de terceiros.
-* **⚡ Auto-Cura (*Self-Healing*):** Suíte de testes automáticos com validação de tipagem TypeScript em tempo real, varredura de integridade AST via Graphify e logs de evolução contínua.
+* **🔄 OmniRoute + IA Local Embutida + Antigravity CLI:** Roteador multi-LLM em 5 tiers (Gemini, Groq, Cerebras, OpenRouter) com hibernação anti-429, **IA Local offline sem censura embutida** (`llama-server` Vulkan + `Qwen3-8B-Abliterated` sob demanda com liberação total de RAM) e integração direta com **Google Antigravity CLI (`agy`) & Remote Agents** na nuvem (`/agy`, `/agy-cloud`, `/agy status`).
+* **🧠 3 Especialistas Intrínsecos (Chat + Autopilot `/goal`):**
+  * **🔬 REA 6.8.0 (`gmichelucci/rea`):** 230 ferramentas MCP via proxy inteligente de 2 meta-tools + controles nativos Windows + **Ghidra 12.1.4** + **Temurin JDK 21** + **JADX 0.7.1** + análise .NET/IL2CPP/Electron/WASM/Godot `.pck`.
+  * **🎮 Godot 4.3 Portátil:** inspeção real de `.tscn`, plugin hot-sync `addons/v0id_bridge` e validação headless `--check-only` via tool `godot_studio`.
+  * **🎨 Blender 4.x Headless:** execução segura de `bpy` pelo Security Guard, pipeline `.blend → .glb` com convenções de colisão Godot (`-col`/`-rigid`) e Viewer 3D WebGL via tool `blender_studio`.
+* **🎬 Workstation Multimodal Unificada (OmniMedia Studio):** Geração real de imagens (Google Flow CDP + Pollinations FLUX), voz nativa Windows SAPI `.wav`, montagem de vídeo multi-cena com **FFmpeg** e Cofre de consistência por projeto.
+* **🔒 Cofre de Consistência (`nexus.db`):** Banco relacional SQLite local (`node:sqlite`, 18 tabelas) com histórico de sessões, projetos, plugins MCP, propostas de auto-melhora, pesquisas, marketing e livro-caixa.
+* **🛡️ Defesa em Profundidade (Security Guard):** Loopback + CSRF, Command Firewall com decodificador Base64 e Approval Gate, DLP/redação de `.env`, proteção anti-SSRF, SAST nativo (18 regras) e log de auditoria com hash-chain SHA-256.
+* **⚡ Rotina Diária Autônoma (04:00) & Graphify AST:** Agendada no Windows Task Scheduler (`v0id_daily_routine.mjs`) rodando 6 suítes de teste, SAST, radar GitHub/HF e gerando propostas cirúrgicas com gate de aprovação humana obrigatória.
 
 ---
 
@@ -90,7 +93,7 @@ Abra o arquivo `.env` criado na raiz do projeto e insira as credenciais dos prov
 | **OpenRouter** | *Modelos Abertos (:free) e Rotas Flexíveis* | Gratuito em [openrouter.ai](https://openrouter.ai/) |
 
 > [!TIP]
-> **Modo Local Offline:** O V0id OS opera mesmo sem provedores de nuvem, conectando-se a instâncias locais (Ollama, LM Studio, vLLM) e utilizando síntese local de mídia.
+> **Modo Local Offline & Nuvem Antigravity:** O V0id OS roda offline com `llama-server` Vulkan (`Qwen3-8B-Abliterated`) embutido sob demanda — ou conecta em proxies locais (OmniRoute Proxy `:20128`, Ollama, LM Studio) e dispara tarefas remotas na nuvem via **Antigravity CLI (`agy --remote-agent`)**.
 
 ---
 
@@ -98,20 +101,20 @@ Abra o arquivo `.env` criado na raiz do projeto e insira as credenciais dos prov
 
 | # | Estúdio | Identificador | Categoria | Descrição Principal | Preview |
 |---|---|---|---|---|---|
-| **01** | **Chat Global** | `chat` | Controle | Orquestrador supremo com execução de pipelines multi-agente e streaming SSE | [Preview](./docs/scenes/01_chat_global.png) |
-| **02** | **Core Soul** | `core` | Controle | Master Blueprint (`V0ID_SPEC.md`) e parâmetros operacionais do sistema | [Preview](./docs/scenes/02_core_soul.png) |
-| **03** | **Auto-Forge** | `auto-forge` | Controle | Radar de novas ferramentas, engenharia reversa REA e auto-evolução contínua | [Preview](./docs/scenes/03_auto_forge.png) |
-| **04** | **Segurança Sandbox** | `security` | Controle | Ambiente de execução isolado, Semgrep SAST e travas financeiras | [Preview](./docs/scenes/04_security_sandbox.png) |
-| **05** | **Plugins MCP** | `plugins` | Infra | Gerenciador de servidores Model Context Protocol com lazy-loading sob demanda | [Preview](./docs/scenes/05_plugins_mcp.png) |
-| **06** | **Regras do Sistema** | `rules` | Infra | Gestor de comportamentos modulares (Caveman, Ponytail Senior Dev, Estilos Customizados) | [Preview](./docs/scenes/06_rules_system.png) |
-| **07** | **Automações n8n** | `automations` | Infra | Fila de fluxos agendados em background e robôs autônomos 24/7 | [Preview](./docs/scenes/07_automations_n8n.png) |
-| **08** | **Repository Hub** | `repository` | Infra | Sincronizador de código (Git/GitHub) e mídias de produção em nuvem | [Preview](./docs/scenes/08_repository_hub.png) |
-| **09** | **Code Studio** | `code` | Estúdio | Editor de código, Prompt Improver com IA, visual diffs e terminal integrado | [Preview](./docs/scenes/09_code_studio.png) |
-| **10** | **Game Studio Engine** | `game` | Estúdio | Viewport 2D/3D (Godot/Phaser), inspetor de entidades de cena e integração Blender | [Preview](./docs/scenes/10_game_engine.png) |
-| **11** | **OmniMedia Studio** | `omnimedia` | Estúdio | Workstation com 4 bancadas: Imagem/3D, Áudio/Voz, Consistência e Timeline de Vídeo | [Preview](./docs/scenes/11_omnimedia_studio.png) |
-| **12** | **Research Studio** | `research` | Estúdio | Radar de papers científicos, extração estruturada de conteúdo e síntese técnica | [Preview](./docs/scenes/12_research_studio.png) |
-| **13** | **Marketing Agency** | `marketing` | Negócios | Automação de divulgação de releases, documentação de software e campanhas | [Preview](./docs/scenes/13_marketing_agency.png) |
-| **14** | **Finanças & Caixa** | `finances` | Negócios | Livro-caixa limpo por projeto e monitoramento automatizado de editais públicos | [Preview](./docs/scenes/14_finances_caixa.png) |
+| **01** | **Chat Global** | `chat` | Controle | Orquestrador ReAct SSE, 15 tools, IA Local Qwen3-8B, `/agy-cloud`, `/rea`, `/godot`, `/blender` | [Preview](./docs/scenes/01_chat_global.png) |
+| **02** | **Core Soul** | `core` | Controle | Blueprint (`V0ID_SPEC.md`), `SOUL.md`, `.env` mascarado com hot-reload e telemetria | [Preview](./docs/scenes/02_core_soul.png) |
+| **03** | **Auto-Forge** | `auto-forge` | Controle | Radar real GitHub/Hugging Face, auditoria IA, detecção MCP e `git clone` | [Preview](./docs/scenes/03_auto_forge.png) |
+| **04** | **Segurança Sandbox** | `security` | Controle | SAST nativo (18 regras), firewall de comandos, DLP, SSRF e audit log hash-chain | [Preview](./docs/scenes/04_security_sandbox.png) |
+| **05** | **Plugins MCP** | `plugins` | Infra | Gateway MCP `stdio`/`HTTP` real com Playground interativo (230 tools do REA) | [Preview](./docs/scenes/05_plugins_mcp.png) |
+| **06** | **Regras do Sistema** | `rules` | Infra | Regras modulares (Caveman, Ponytail Senior Dev, Graphify) sincronizadas com `SOUL.md` | [Preview](./docs/scenes/06_rules_system.png) |
+| **07** | **Automações** | `automations` | Infra | Rotina diária 04:00, aprovação de propostas de auto-melhora, checkpoints Git e cron flows | [Preview](./docs/scenes/07_automations_n8n.png) |
+| **08** | **Repository Hub** | `repository` | Infra | Git CLI seguro (branches, pull, stash, commit IA), backup recursivo e **AGY Cloud** | [Preview](./docs/scenes/08_repository_hub.png) |
+| **09** | **Code Studio** | `code` | Estúdio | Árvore hierárquica, editor, Live Preview, diffs/snapshots e terminal PowerShell | [Preview](./docs/scenes/09_code_studio.png) |
+| **10** | **Game Studio Engine** | `game` | Estúdio | Hub real Godot 4.3 portátil, Blender 4.x headless + Viewer 3D WebGL e aba **🔬 REA (Ghidra/JADX)** | [Preview](./docs/scenes/10_game_engine.png) |
+| **11** | **OmniMedia Studio** | `omnimedia` | Estúdio | Imagem (Google Flow / FLUX), áudio `.wav` (Windows SAPI), timeline FFmpeg e Cofre | [Preview](./docs/scenes/11_omnimedia_studio.png) |
+| **12** | **Research Studio** | `research` | Estúdio | Busca real Web/GitHub/SO/Wikipedia, fetch de URLs e notas sintetizadas no SQLite | [Preview](./docs/scenes/12_research_studio.png) |
+| **13** | **Marketing Agency** | `marketing` | Negócios | Geração de `README.md`/posts lendo o projeto + publicação (GitHub Releases/Instagram/Webhook) | [Preview](./docs/scenes/13_marketing_agency.png) |
+| **14** | **Finanças & Caixa** | `finances` | Negócios | Livro-caixa SQLite (CSV/gráficos/CFO IA) + consulta oficial à API do PNCP | [Preview](./docs/scenes/14_finances_caixa.png) |
 
 ---
 

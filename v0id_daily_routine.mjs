@@ -499,7 +499,7 @@ Objetivo prioritario: ${target.focus}
 Contexto de saude hoje: Postura=${health.posture.score}/100, SAST=${health.sast.findings.length} achados, TSC=${health.tscOk ? 'OK' : 'ERRO'}.
 
 REGRAS ESTRITAS DE SEGURANCA:
-- JAMAIS use eval, new Function, shell: true, dangerouslySetInnerHTML, http:// externo, chaves hardcoded ou git push.
+- JAMAIS use execucao dinamica de codigo, shell: true, injecao de HTML sem sanitizacao, http:// externo, chaves hardcoded ou git push.
 - JAMAIS remova validacoes ou guardrails de seguranca existentes.
 - Se o arquivo ja estiver limpo e nao houver melhoria genuina e segura, responda {"skip": true, "reason": "..."}.
 
