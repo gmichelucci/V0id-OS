@@ -72,6 +72,9 @@ const SLASH_COMMANDS = [
   { cmd: '/compact', desc: 'Compactar histórico com resumo executivo', icon: '📦' },
   { cmd: '/repo', desc: 'Mostrar pasta física e status do workspace', icon: '📁' },
   { cmd: '/mcp', desc: 'Abrir Gateway de Plugins & Servidores MCP', icon: '🔌' },
+  { cmd: '/agy-cloud', desc: 'Disparar tarefa na nuvem via Antigravity Remote Agent', icon: '☁️' },
+  { cmd: '/agy', desc: 'Executar tarefa local via Antigravity CLI (agy)', icon: '⚡' },
+  { cmd: '/agy status', desc: 'Ver versão e cota ao vivo do Antigravity CLI', icon: '📊' },
   { cmd: '/rea', desc: 'Ativar especialista REA (Ghidra/JADX/Binários)', icon: '🔬' },
   { cmd: '/godot', desc: 'Ativar especialista Godot 4.3 (GDScript/.tscn/headless)', icon: '🎮' },
   { cmd: '/blender', desc: 'Ativar especialista Blender 4.x (bpy/.blend/.glb)', icon: '🎨' },
@@ -106,6 +109,8 @@ function formatToolBadge(t: any): string {
   if (toolName === 'generate_image') return `${toolName} -> ${String(t.args?.prompt || 'imagem').slice(0, 42)}`;
   if (toolName === 'attach_image') return `visão -> ${t.args?.name || 'imagem'}`;
   if (toolName === 'attach_file') return `anexo -> ${t.args?.name || 'arquivo'} (${formatFileSize(t.args?.size || 0)})`;
+  if (toolName === 'agy_remote_agent') return '☁️ Antigravity Remote Agent (Nuvem)';
+  if (toolName === 'agy_cli') return '⚡ Antigravity CLI (Local)';
   if (toolName === 'godot_studio') return `🎮 Godot -> ${t.args?.action || 'scan'}${t.args?.scriptPath || t.args?.scenePath ? ` (${t.args.scriptPath || t.args.scenePath})` : ''}`;
   if (toolName === 'blender_studio') return `🎨 Blender -> ${t.args?.action || 'status'}${t.args?.outputGlbName ? ` (${t.args.outputGlbName}.glb)` : ''}`;
   if (toolName.startsWith('mcp__')) {
@@ -1821,6 +1826,18 @@ export default function GlobalChatView({
                     <span className="hidden sm:inline">{hibernations.length} cooldown</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputVal(prev => (prev.startsWith('/agy-cloud') ? prev : `/agy-cloud ${prev}`.trimStart()));
+                    setTimeout(() => textareaRef.current?.focus(), 40);
+                  }}
+                  title="Disparar tarefa na VM em nuvem via Antigravity Remote Agent (/agy-cloud)"
+                  className="flex text-xs px-2 py-1 rounded-lg transition items-center gap-1 cursor-pointer border bg-sky-950/50 hover:bg-sky-900/60 text-sky-300 border-sky-700/50"
+                >
+                  <span>☁️</span>
+                  <span className="hidden sm:inline font-mono text-[11px]">AGY Cloud</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => { setActiveView('customizations'); setCustomTab('plugins'); }}

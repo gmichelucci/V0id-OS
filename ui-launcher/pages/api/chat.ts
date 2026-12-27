@@ -169,7 +169,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     // Reutiliza módulos ESM cacheados (elimina vazamento de memória V8 por ?t=Date.now() a cada requisição)
-    const { OmniRouter, TOOL_DEFINITIONS } = await getRouterModule();
+    const { OmniRouter, TOOL_DEFINITIONS, getAgyStatus, runAgyTask } = await getRouterModule();
     const { tools, analyzeCommand, checkFileAccess, redactSecrets, ensureGitInPath, listSnapshots, rollbackSnapshot } = await getToolsModule();
     const { V0idAgent } = await getAgentModule();
     const {
@@ -428,6 +428,48 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
       });
     } catch (e: any) {
       console.warn('Erro ao persistir mensagem do usuário:', e.message);
+    }
+
+    // Slash Commands: /agy, /agy-cloud, /remote (Antigravity CLI local & Remote Agents na nuvem)
+    if (/^\/(agy-cloud|remote|agy)\b/i.test(message)) {
+      const isCloud = /^\/(agy-cloud|remote)\b/i.test(message);
+      const agyArg = message.replace(/^\/(agy-cloud|remote|agy)\s*/i, '').trim();
+
+      if (!agyArg || /^(status|usage)$/i.test(agyArg)) {
+        const st = await getAgyStatus();
+        const statusReply = st.installed
+          ? `☁️ **[ANTIGRAVITY CLI — ATIVO]**\n- **Versão:** \`${st.version || '?'}\`\n- **Binário:** \`${st.path}\`\n- **Modelos disponíveis:** ${st.models.length}\n- **Uso / Cota:**\n${st.usage.length > 0 ? st.usage.map((u: string) => `  - ${u}`).join('\n') : '  - (execute \`agy login\` se ainda não estiver autenticado)'}\n\n**Comandos no Chat:**\n- \`/agy-cloud <tarefa>\` → dispara na VM em nuvem (**Remote Agent**)\n- \`/agy <tarefa>\` → executa via Antigravity CLI no workspace atual`
+          : `⚠️ **[ANTIGRAVITY CLI NÃO ENCONTRADO]**\nInstale com:\n\`\`\`powershell\nirm https://antigravity.google/cli/install.ps1 | iex\n\`\`\``;
+        try {
+          nexus.saveChatMessage({ projectId: activeProj, sessionId: activeSession, sender: 'Antigravity CLI', text: statusReply, provider: 'Antigravity CLI', tier: 'Cloud' });
+        } catch {}
+        return sendFinalResponse({ success: true, text: statusReply, provider: 'Antigravity CLI', tier: 'Cloud', toolResults: [] });
+      }
+
+      emitEvent('tool_start', { tool: isCloud ? 'agy_remote_agent' : 'agy_cli', args: { prompt: agyArg.slice(0, 120), remoteAgent: isCloud }, turn: 1 });
+      try {
+        const agyOut = await runAgyTask(agyArg, {
+          remoteAgent: isCloud,
+          cwd: projectRoot || undefined
+        });
+        emitEvent('tool_end', { tool: isCloud ? 'agy_remote_agent' : 'agy_cli', args: { remoteAgent: isCloud }, result: `OK (${agyOut.status})`, turn: 1 });
+        const meta = [
+          agyOut.conversationId ? `**Sessão:** \`${agyOut.conversationId}\`` : '',
+          agyOut.durationSeconds ? `**Tempo:** ${agyOut.durationSeconds.toFixed(1)}s` : '',
+          agyOut.usage?.total_tokens ? `**Tokens:** ${agyOut.usage.total_tokens.toLocaleString('pt-BR')}` : ''
+        ].filter(Boolean).join(' • ');
+        const header = isCloud ? '☁️ **[ANTIGRAVITY REMOTE AGENT — NUVEM]**' : '⚡ **[ANTIGRAVITY CLI — LOCAL]**';
+        const agyReply = `${header}${meta ? `\n${meta}` : ''}\n\n${agyOut.text}`;
+        const label = isCloud ? 'Antigravity Remote Agent' : 'Antigravity CLI';
+        try {
+          nexus.saveChatMessage({ projectId: activeProj, sessionId: activeSession, sender: label, text: agyReply, provider: label, tier: isCloud ? 'Cloud' : 'CLI' });
+        } catch {}
+        return sendFinalResponse({ success: true, text: agyReply, provider: label, tier: isCloud ? 'Cloud' : 'CLI', toolResults: [{ tool: isCloud ? 'agy_remote_agent' : 'agy_cli', args: { remoteAgent: isCloud }, result: meta || 'Concluído' }] });
+      } catch (agyErr: any) {
+        emitEvent('tool_end', { tool: isCloud ? 'agy_remote_agent' : 'agy_cli', args: { remoteAgent: isCloud }, error: agyErr.message, turn: 1 });
+        const errReply = `❌ **[ANTIGRAVITY ${isCloud ? 'REMOTE AGENT' : 'CLI'} ERRO]**\n\n${redactSecrets(String(agyErr.message || 'Falha na execução'))}`;
+        return sendFinalResponse({ success: true, text: errReply, provider: 'Antigravity CLI', tier: 'Error', toolResults: [] });
+      }
     }
 
     // Slash Command: /project ou /repo

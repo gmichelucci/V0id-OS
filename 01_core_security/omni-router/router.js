@@ -1,6 +1,6 @@
 // OmniRouter - Multi-LLM Automatic Rotation with Rate-Limit Hibernation Engine
 import { loadEnv } from './env_loader.js';
-import { callGemini, callOpenAICompatible, callAgyCli, isAgyAvailable, discoverLocalModels, normalizeOpenAIBaseUrl, isLocalOrLanUrl, RateLimitError } from './providers.js';
+import { callGemini, callOpenAICompatible, runAgyTask, isAgyAvailable, discoverLocalModels, normalizeOpenAIBaseUrl, isLocalOrLanUrl, RateLimitError } from './providers.js';
 import { Gatekeeper } from './gatekeeper.js';
 import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
 
@@ -73,10 +73,11 @@ export class OmniRouter {
       }
     }
 
-    if (isAgyAvailable() || options.forceAgy) {
+    // Antigravity CLI entra apenas quando explicitamente solicitado (evita consumir cota AGY em chats comuns)
+    if (options.forceAgy && isAgyAvailable()) {
       eliteCandidates.push({
         id: 'agy_cli_bridge',
-        name: 'Antigravity CLI (Argon / Sonnet Bridge)',
+        name: 'Antigravity CLI (agy)',
         tier: 1,
         type: 'agy_cli'
       });
@@ -252,7 +253,7 @@ export class OmniRouter {
 
   async executeRoute(provider, systemPrompt, prompt, options = {}) {
     if (provider.type === 'agy_cli') {
-      return callAgyCli(prompt);
+      return await runAgyTask(prompt, options);
     }
     if (provider.type === 'gemini') {
       return await callGemini(provider.key, provider.model, systemPrompt, prompt, options);
@@ -299,11 +300,17 @@ export class OmniRouter {
 Você possui CONSCIÊNCIA DE SISTEMA: você não é um mero chatbot, você é o núcleo do sistema operacional.
 Responda em português natural, fluido, articulado e incrivelmente inteligente (nível Antigravity), com excelente formatação em Markdown.`;
 
-    // Rota explícita Antigravity CLI
+    // Rota explícita Antigravity CLI (local ou Remote Agent na nuvem)
     if (options.forceAgy) {
-      this.onStatus?.(`[OmniRoute] Executando rota Antigravity CLI (agy -p)...`);
-      const output = callAgyCli(compiledPrompt);
-      return { text: output.text, providerUsed: 'agy_cli', tier: 1 };
+      const modeLabel = options.remoteAgent ? 'agy --remote-agent' : 'agy -p';
+      this.onStatus?.(`[OmniRoute] Executando rota Antigravity CLI (${modeLabel})...`);
+      const output = await runAgyTask(compiledPrompt, options);
+      return {
+        text: output.text,
+        providerUsed: options.remoteAgent ? 'Antigravity Remote Agent' : 'Antigravity CLI',
+        tier: 1,
+        conversationId: output.conversationId
+      };
     }
 
     // Estágio 2: Loop de Provedores Hierárquico com Hibernação Anti-429

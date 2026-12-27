@@ -23,6 +23,8 @@ export default function RepositoryView({
 
   const [gdrivePath, setGdrivePath] = useState('');
   const [gdriveSyncing, setGdriveSyncing] = useState(false);
+  const [agyPrompt, setAgyPrompt] = useState('');
+  const [agyBusy, setAgyBusy] = useState(false);
   const [gdriveLogs, setGdriveLogs] = useState<string[]>([
     'Pronto para copiar arquivos do projeto para uma pasta de backup ou sincronização (Drive/OneDrive/HD externo).'
   ]);
@@ -89,6 +91,35 @@ export default function RepositoryView({
       showToast(`Erro no Git: ${e.message}`);
     } finally {
       setGitRunning(false);
+    }
+  };
+
+  const handleRunAgyCloud = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const prompt = agyPrompt.trim();
+    if (!prompt || agyBusy) return;
+    setAgyBusy(true);
+    setGitStatusOutput('☁️ Enviando tarefa ao Antigravity Remote Agent (agy --remote-agent)...');
+    try {
+      const res = await fetch('/api/agy?action=run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, remoteAgent: true, projectId: projectSlug })
+      });
+      const data = await res.json();
+      if (data.success) {
+        const meta = data.conversationId ? `Sessão: ${data.conversationId}\n\n` : '';
+        setGitStatusOutput(`☁️ Antigravity Remote Agent (${data.status || 'OK'})\n${meta}${data.text || ''}`);
+        setAgyPrompt('');
+        showToast('Tarefa concluída no Antigravity Remote Agent!');
+      } else {
+        setGitStatusOutput(`❌ Erro Antigravity Cloud: ${data.error}`);
+        showToast(`Erro AGY Cloud: ${data.error}`);
+      }
+    } catch (err: any) {
+      setGitStatusOutput(`❌ Erro de rede: ${err.message}`);
+    } finally {
+      setAgyBusy(false);
     }
   };
 
@@ -168,6 +199,21 @@ export default function RepositoryView({
           <p className="text-xs text-gray-400">
             Operações Git reais sem shell injection (branches, pull, stash, commit assistido por IA) + espelhamento recursivo de backup.
           </p>
+          <form onSubmit={handleRunAgyCloud} className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              value={agyPrompt}
+              onChange={e => setAgyPrompt(e.target.value)}
+              placeholder="Delegar tarefa na VM em nuvem via Antigravity Remote Agent (agy --remote-agent)..."
+              className="flex-1 min-w-[220px] bg-[#06060c] border border-sky-800/50 focus:border-sky-500 rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+            />
+            <button
+              type="submit"
+              disabled={agyBusy || !agyPrompt.trim()}
+              className="text-xs bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold px-3.5 py-1.5 rounded-xl transition cursor-pointer shrink-0"
+            >
+              {agyBusy ? '⏳ Executando na nuvem...' : '☁️ Enviar p/ AGY Cloud'}
+            </button>
+          </form>
         </div>
       </div>
 

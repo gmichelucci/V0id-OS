@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import http from 'node:http';
 import { OmniRouter, Gatekeeper } from './index.js';
 import { findLlamaServer, getLocalEngineStatus } from './local_engine.js';
-import { RateLimitError, TOOL_DEFINITIONS, discoverLocalModels } from './providers.js';
+import { RateLimitError, TOOL_DEFINITIONS, discoverLocalModels, findAgyExecutable, isAgyAvailable, getAgyStatus } from './providers.js';
 import { tools } from '../v0id-cli/tools.js';
 import { nexus } from '../../03_chat_projects_nexus/nexus-db/nexus.js';
 
@@ -172,7 +172,20 @@ try {
   assert.strictEqual(typeof leStatus.runtimeInstalled, 'boolean');
   assert.strictEqual(Array.isArray(leStatus.models), true);
   assert(findLlamaServer(), 'Portable llama-server.exe must be detected after installation');
-  console.log('[TEST] OmniRoute local proxy & embedded llama-server helpers verified!');
+
+  // Antigravity CLI (agy) discovery & opt-in routing guard (must NOT hijack normal Tier 1 without forceAgy)
+  const agyPath = findAgyExecutable();
+  assert.strictEqual(isAgyAvailable(), Boolean(agyPath));
+  const defaultProvs = router.getAvailableProviders({ complexity: 'complex' });
+  assert(!defaultProvs.some(p => p.type === 'agy_cli'), 'agy_cli must NOT hijack default OmniRoute requests without forceAgy');
+  if (agyPath) {
+    const forceProvs = router.getAvailableProviders({ complexity: 'complex', forceAgy: true });
+    assert(forceProvs.some(p => p.type === 'agy_cli'), 'agy_cli must appear when forceAgy is true');
+    const agySt = await getAgyStatus();
+    assert.strictEqual(agySt.installed, true);
+    assert(agySt.version, 'Installed agy must report version');
+  }
+  console.log('[TEST] OmniRoute local proxy, Antigravity CLI (opt-in) & embedded llama-server helpers verified!');
 } finally {
   mockServer.close();
 }

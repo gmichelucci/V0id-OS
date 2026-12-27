@@ -1,5 +1,11 @@
 // OmniRoute Real Providers Engine with Native Tool Calling & Parameter Normalization
-import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 export class RateLimitError extends Error {
   constructor(provider, message, retryAfterSec = 65) {
@@ -585,18 +591,140 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
   return { text, toolCalls };
 }
 
-export function isAgyAvailable() {
+const ALLOWED_AGY_MODES = new Set(['plan', 'accept-edits', 'auto']);
+const ALLOWED_AGY_EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+export function findAgyExecutable() {
+  const candidates = [];
+  if (process.platform === 'win32') {
+    const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    candidates.push(path.join(localApp, 'agy', 'bin', 'agy.exe'));
+  } else {
+    candidates.push(path.join(os.homedir(), '.local', 'bin', 'agy'));
+  }
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
+  }
   try {
-    execFileSync('agy', ['--version'], { stdio: 'ignore', timeout: 5000 });
-    return true;
-  } catch {
-    return false;
+    const cmd = process.platform === 'win32' ? 'where.exe' : 'which';
+    const out = execFileSync(cmd, ['agy'], { encoding: 'utf8', timeout: 3000, windowsHide: true }).trim();
+    const first = out.split(/\r?\n/)[0]?.trim();
+    if (first && fs.existsSync(first)) return first;
+  } catch {}
+  return '';
+}
+
+export function isAgyAvailable() {
+  return Boolean(findAgyExecutable());
+}
+
+export async function getAgyStatus() {
+  const exe = findAgyExecutable();
+  if (!exe) {
+    return { installed: false, path: '', version: null, usage: [], models: [] };
+  }
+  const safeRun = async (args, timeout = 8000) => {
+    try {
+      const { stdout } = await execFileAsync(exe, args, { encoding: 'utf8', timeout, windowsHide: true });
+      return String(stdout || '').trim();
+    } catch {
+      return '';
+    }
+  };
+  const [version, usageRaw, modelsRaw] = await Promise.all([
+    safeRun(['--version'], 5000),
+    safeRun(['usage'], 8000),
+    safeRun(['models'], 8000)
+  ]);
+  const usage = usageRaw ? usageRaw.split(/\r?\n/).map(l => l.trim()).filter(Boolean) : [];
+  const models = modelsRaw
+    ? modelsRaw.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^fetching/i.test(l)).map(l => {
+      const [id, ...rest] = l.split(/\t+/);
+      return { id: id.trim(), label: rest.join(' ').trim() || id.trim() };
+    })
+    : [];
+  return { installed: true, path: exe, version: version || null, usage, models };
+}
+
+export async function runAgyTask(prompt, options = {}) {
+  const exe = findAgyExecutable();
+  if (!exe) {
+    throw new Error('Antigravity CLI (agy) não encontrado. Instale com: irm https://antigravity.google/cli/install.ps1 | iex');
+  }
+  const cleanPrompt = String(prompt || '').trim();
+  if (!cleanPrompt) throw new Error('Informe um prompt para o Antigravity CLI.');
+
+  const args = [];
+  if (options.remoteAgent === true) args.push('--remote-agent');
+  if (options.project && /^[a-zA-Z0-9._:/ -]{1,80}$/.test(String(options.project).trim())) {
+    args.push('--project', String(options.project).trim());
+  }
+  if (options.conversationId && /^[a-zA-Z0-9_-]{4,80}$/.test(String(options.conversationId).trim())) {
+    args.push('--conversation', String(options.conversationId).trim());
+  }
+  if (options.mode && ALLOWED_AGY_MODES.has(String(options.mode))) {
+    args.push('--mode', String(options.mode));
+  }
+  if (options.model && /^[a-zA-Z0-9._-]{2,80}$/.test(String(options.model).trim())) {
+    args.push('--model', String(options.model).trim());
+  }
+  if (options.effort && ALLOWED_AGY_EFFORTS.has(String(options.effort))) {
+    args.push('--effort', String(options.effort));
+  }
+
+  const timeoutSec = Math.max(30, Math.min(600, Number(options.timeoutSec) || (options.remoteAgent ? 300 : 180)));
+  args.push('--print-timeout', `${timeoutSec}s`, '--output-format', 'json', '-p', cleanPrompt);
+
+  const cwd = options.cwd && fs.existsSync(options.cwd) ? options.cwd : process.cwd();
+  try {
+    const { stdout, stderr } = await execFileAsync(exe, args, {
+      cwd,
+      encoding: 'utf8',
+      timeout: (timeoutSec + 15) * 1000,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true
+    });
+    const raw = String(stdout || '').trim();
+    let parsed = null;
+    try {
+      const jsonLine = raw.split(/\r?\n/).reverse().find(l => l.trim().startsWith('{'));
+      if (jsonLine) parsed = JSON.parse(jsonLine);
+    } catch {}
+
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.error && !parsed.response) {
+        throw new Error(String(parsed.error));
+      }
+      return {
+        text: String(parsed.response || raw || 'Tarefa concluída via Antigravity.').trim(),
+        conversationId: parsed.conversation_id || null,
+        status: parsed.status || 'SUCCESS',
+        durationSeconds: parsed.duration_seconds ?? null,
+        usage: parsed.usage || null,
+        remoteAgent: options.remoteAgent === true,
+        toolCalls: []
+      };
+    }
+    return {
+      text: raw || String(stderr || '').trim() || 'Tarefa executada via Antigravity CLI.',
+      conversationId: null,
+      status: 'SUCCESS',
+      durationSeconds: null,
+      usage: null,
+      remoteAgent: options.remoteAgent === true,
+      toolCalls: []
+    };
+  } catch (err) {
+    const detail = [err.stderr, err.stdout, err.message].filter(Boolean).join('\n').trim();
+    throw new Error(`Antigravity CLI falhou: ${detail.slice(0, 1200)}`);
   }
 }
 
 export function callAgyCli(prompt) {
+  const exe = findAgyExecutable();
+  if (!exe) throw new Error('Antigravity CLI (agy) não encontrado.');
   try {
-    const out = execFileSync('agy', ['-p', String(prompt || '')], { encoding: 'utf8', timeout: 60000 });
+    const out = execFileSync(exe, ['-p', String(prompt || '')], { encoding: 'utf8', timeout: 60000, windowsHide: true });
     return { text: out.trim(), toolCalls: [] };
   } catch (err) {
     throw new Error(`agy CLI execution failed: ${err.message}`);
