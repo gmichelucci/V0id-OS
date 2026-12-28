@@ -199,15 +199,6 @@ export class OmniRouter {
         model: 'google/gemma-4-31b-it:free',
         supportsVision: true
       });
-      openRouterFreeCandidates.push({
-        id: 'openrouter_north_code_free',
-        name: 'OpenRouter Free (Cohere North Mini Code)',
-        tier: 4,
-        type: 'openai_compatible',
-        baseUrl: 'https://openrouter.ai/api/v1',
-        key: process.env.OPENROUTER_API_KEY,
-        model: 'cohere/north-mini-code:free'
-      });
     }
 
     // =========================================================================
@@ -388,6 +379,7 @@ Responda em português natural, fluido, articulado e incrivelmente inteligente (
       }
 
       let lastErr = null;
+      let sawRateLimit = false;
       for (const provider of activeCandidates) {
         const routeStartTime = Date.now();
         try {
@@ -409,21 +401,29 @@ Responda em português natural, fluido, articulado e incrivelmente inteligente (
           };
         } catch (err) {
           const latencyMs = Date.now() - routeStartTime;
-          try { nexus.recordProviderMetric(provider.id, false, latencyMs, err.message); } catch {}
+          const errMsg = String(err?.message || '');
+          try { nexus.recordProviderMetric(provider.id, false, latencyMs, errMsg); } catch {}
           if (err.isRateLimit) {
+            sawRateLimit = true;
             const waitSec = err.retryAfterSec || 65;
             this.onStatus?.(`[OmniRoute 429 | Tier ${provider.tier}] ${provider.name} esgotou cota. Hibernando por ${waitSec}s.`);
-            nexus.setHibernation(provider.id, waitSec * 1000, err.message, waitSec);
+            nexus.setHibernation(provider.id, waitSec * 1000, errMsg, waitSec);
             lastErr = err;
             continue; // Cascata automática para o próximo modelo no ranking
           } else {
-            this.onStatus?.(`[OmniRoute Erro | Tier ${provider.tier}] ${provider.name} falhou: ${err.message}. Rotacionando...`);
-            lastErr = err;
+            // Provedor sem faturamento/descontinuado hiberna 30 min; Tier 5 local offline hiberna 2 min sem mascarar 429 dos provedores nuvem
+            if (/payment required|billing|no longer available|not a valid model/i.test(errMsg)) {
+              nexus.setHibernation(provider.id, 1800 * 1000, errMsg, 1800);
+            } else if (provider.tier === 5 && /fetch failed|ECONNREFUSED|ENOTFOUND/i.test(errMsg)) {
+              nexus.setHibernation(provider.id, 120 * 1000, 'Motor Local offline (porta não ativa)', 120);
+            }
+            this.onStatus?.(`[OmniRoute Erro | Tier ${provider.tier}] ${provider.name} falhou: ${errMsg}. Rotacionando...`);
+            if (!sawRateLimit) lastErr = err;
           }
         }
       }
 
-      if (lastErr && lastErr.isRateLimit && !options.noHibernationWait) {
+      if (sawRateLimit && !options.noHibernationWait) {
         continue;
       }
 

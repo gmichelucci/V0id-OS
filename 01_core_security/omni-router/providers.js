@@ -334,7 +334,7 @@ export async function callGemini(apiKey, model, systemPrompt, userPrompt, option
     body.tools = [{ functionDeclarations: declarations }];
   }
 
-  const timeoutMs = options.timeout || (options.images?.length ? 60000 : 35000);
+  const timeoutMs = options.timeout || options.timeoutMs || ((options.images?.length || options.tools?.length || String(userPrompt || '').length > 8000) ? 60000 : 35000);
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -480,7 +480,7 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
     }
   }
 
-  const timeoutMs = options.timeoutMs || 28000;
+  const timeoutMs = options.timeoutMs || ((options.tools?.length || String(userPrompt || '').length > 8000) ? 55000 : 28000);
   const reqHeaders = {
     'Content-Type': 'application/json',
     'HTTP-Referer': 'https://v0id-os.local',

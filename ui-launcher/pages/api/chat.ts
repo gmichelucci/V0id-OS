@@ -608,7 +608,7 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
 
     const MAX_TURNS = 20;
     const scratchpad: string[] = [];
-    const SCRATCHPAD_MAX_CHARS = 30000;
+    const SCRATCHPAD_MAX_CHARS = 18000;
     const viewedImages: string[] = [];
 
     const buildPrompt = (instruction: string) => {
@@ -636,7 +636,20 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
     });
 
     for (let turn = 0; turn < MAX_TURNS && !isAborted; turn++) {
-      const response = await router.route(currentPrompt, routeOpts(true));
+      let response: any;
+      try {
+        response = await router.route(currentPrompt, routeOpts(true));
+      } catch (routeErr: any) {
+        if (allToolResults.length > 0) {
+          const summaryLines = allToolResults.slice(-6).map((t: any) => {
+            const out = typeof t.result === 'string' ? t.result.slice(0, 700) : (t.error ? `ERRO: ${t.error}` : JSON.stringify(t.result).slice(0, 700));
+            return `### \`${t.tool}\`\n\`\`\`\n${out}\n\`\`\``;
+          }).join('\n\n');
+          finalAnswer = `⚠️ **Provedores pausaram após ${allToolResults.length} ferramenta(s) executada(s)** (\`${routeErr?.message || 'erro de roteamento'}\`). Resultados reais coletados até aqui:\n\n${summaryLines}`;
+          break;
+        }
+        throw routeErr;
+      }
 
       chosenProvider = response.providerUsed || chosenProvider;
       chosenTier = response.tier || chosenTier;
@@ -750,7 +763,7 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
 
       const toolSummary = turnResults.map(t => {
         const argStr = JSON.stringify(t.args).slice(0, 600);
-        const resStr = typeof t.result === 'string' ? t.result.slice(0, 6000) : (t.error ? `ERRO: ${t.error}` : JSON.stringify(t.result).slice(0, 6000));
+        const resStr = typeof t.result === 'string' ? t.result.slice(0, 3500) : (t.error ? `ERRO: ${t.error}` : JSON.stringify(t.result).slice(0, 3500));
         return `[FERRAMENTA: ${t.tool}(${argStr})]\nRESULTADO:\n${resStr}`;
       }).join('\n\n');
       scratchpad.push(`--- Passo ${turn + 1} ---\n${toolSummary}`);
