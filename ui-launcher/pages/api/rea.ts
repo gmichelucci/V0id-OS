@@ -80,7 +80,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // 1. STATUS E CAPACIDADES REAIS DO REA (gmichelucci/rea local primeiro!)
   if (req.method === 'GET' && action === 'status') {
-    const { bin, args, source } = resolveReaInvocation(['--version']);
+    // --version --json evita carregar o bundle CLI de 3.3 MB (~0.5s em vez de ~4s+)
+    const { bin, args, source } = resolveReaInvocation(['--version', '--json']);
     const detectedTools = detectLocalReTools();
     await new Promise<void>((resolve) => {
       execFile(bin, args, { timeout: 20000, windowsHide: true }, (err, stdout) => {
@@ -93,11 +94,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             error: err.message
           });
         } else {
+          let parsedVer = stdout.trim();
+          try {
+            const j = JSON.parse(parsedVer);
+            if (j?.version) parsedVer = String(j.version);
+          } catch {}
           res.status(200).json({
             available: true,
             source,
             repository: 'https://github.com/gmichelucci/rea',
-            version: stdout.trim(),
+            version: parsedVer,
             engine: 'REA (Reverse Engineer Anything — gmichelucci/rea)',
             providers: detectedTools
           });
@@ -192,14 +198,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       disconnectMcpServer('rea-reverse-mcp');
     } catch {}
 
-    const verRes = await runStep(process.execPath, [LOCAL_REA_SCRIPT, '--version'], 15000);
+    const verRes = await runStep(process.execPath, [LOCAL_REA_SCRIPT, '--version', '--json'], 15000);
+    let syncVer: string | null = null;
+    if (verRes.ok) {
+      syncVer = verRes.out.trim();
+      try {
+        const j = JSON.parse(syncVer);
+        if (j?.version) syncVer = String(j.version);
+      } catch {}
+    }
     return res.status(200).json({
       success: compileRes.ok,
-      version: verRes.ok ? verRes.out.trim() : null,
+      version: syncVer,
       output: [
         `=== git pull --ff-only origin main ===\n${pullRes.out || 'Already up to date.'}`,
         `=== npm run compile ===\n${compileRes.out || 'Compilado com sucesso.'}`,
-        verRes.ok ? `=== versão ativa ===\nrea ${verRes.out.trim()} (servidor MCP reiniciado sob demanda)` : ''
+        syncVer ? `=== versão ativa ===\nrea ${syncVer} (servidor MCP reiniciado sob demanda)` : ''
       ].filter(Boolean).join('\n\n')
     });
   }

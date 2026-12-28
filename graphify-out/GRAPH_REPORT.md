@@ -1,7 +1,7 @@
 # Graph Report - V0id  (2026-12-27)
 
 ## Corpus Check
-- 97 files · ~201,040 words
+- 97 files · ~201,283 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 21 file(s) not represented in the graph (top: .bat 6, (none) 4, .ico 3)
 

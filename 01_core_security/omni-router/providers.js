@@ -505,6 +505,7 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
     const reader = res.body.getReader ? res.body.getReader() : null;
     if (reader) {
       let text = '';
+      let reasoningText = '';
       const toolCalls = [];
       let buffer = '';
       const decoder = new TextDecoder();
@@ -525,10 +526,16 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
               if (delta?.content) {
                 text += delta.content;
                 options.onChunk(delta.content);
+              } else if (delta?.reasoning_content) {
+                reasoningText += delta.reasoning_content;
               }
             } catch {}
           }
         }
+      }
+      if (!text.trim() && reasoningText.trim()) {
+        text = reasoningText.replace(/<\/?think>/gi, '').trim();
+        options.onChunk(text);
       }
       return { text, toolCalls };
     }
@@ -570,7 +577,8 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
   }
 
   const choice = data.choices?.[0]?.message || {};
-  const text = choice.content || '';
+  let text = choice.content || '';
+  const reasoning = typeof choice.reasoning_content === 'string' ? choice.reasoning_content : '';
   const toolCalls = [];
 
   if (Array.isArray(choice.tool_calls)) {
@@ -586,6 +594,38 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
         });
       }
     }
+  }
+
+  // Fallback para modelos locais (ex: Qwen3 em llama-server --jinja) que emitem <tool_call>{...}</tool_call> em content ou reasoning_content
+  if (toolCalls.length === 0) {
+    const parseXmlToolCalls = (src) => {
+      if (!src) return false;
+      let found = false;
+      for (const m of src.matchAll(/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi)) {
+        try {
+          const parsed = JSON.parse(m[1].trim());
+          const toolName = parsed?.name || parsed?.tool;
+          if (typeof toolName === 'string' && toolName.trim()) {
+            const rawArgs = parsed.arguments ?? parsed.args ?? {};
+            const args = typeof rawArgs === 'string' ? JSON.parse(rawArgs) : (rawArgs && typeof rawArgs === 'object' ? rawArgs : {});
+            toolCalls.push({ tool: toolName.trim(), args });
+            found = true;
+          }
+        } catch {}
+      }
+      return found;
+    };
+
+    if (parseXmlToolCalls(text)) {
+      text = text.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '').trim();
+    } else if (!text.trim() && reasoning) {
+      parseXmlToolCalls(reasoning);
+    }
+  }
+
+  // Evita resposta em branco quando modelos com reasoning (Qwen3/DeepSeek) omitem </think>
+  if (!text.trim() && toolCalls.length === 0 && reasoning.trim()) {
+    text = reasoning.replace(/<\/?think>/gi, '').trim();
   }
 
   return { text, toolCalls };
