@@ -1,8 +1,13 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import fs from 'node:fs';
 import { V0ID_ROOT, getGuardModule, getMcpClientModule, getToolsModule, resolveProjectDir, safeResolve } from '../../lib/v0idServer';
+
+const execFileAsync = promisify(execFile);
+const RE_TOOLS_CACHE_TTL_MS = 60_000;
+let reToolsCache: { data: string[]; ts: number } | null = null;
 
 const ALLOWED_REA_COMMANDS = new Set([
   'doctor',
@@ -55,7 +60,10 @@ function resolveReaInvocation(extraArgs: string[]): { bin: string; args: string[
   return { bin: 'npx', args: ['--yes', 'rea-agents', ...extraArgs], source: 'npx' };
 }
 
-function detectLocalReTools(): string[] {
+async function detectLocalReTools(forceRefresh = false): Promise<string[]> {
+  if (!forceRefresh && reToolsCache && (Date.now() - reToolsCache.ts) < RE_TOOLS_CACHE_TTL_MS) {
+    return [...reToolsCache.data];
+  }
   const env = buildReaEnv();
   const found: string[] = [];
   if (env.GHIDRA_INSTALL_DIR) found.push('ghidra');
@@ -64,15 +72,26 @@ function detectLocalReTools(): string[] {
   if (fs.existsSync(path.join(V0ID_ROOT, '02_plugins_automations_rules', 'mcp-gateway', 'rea', 'native', 'windows', 'build', 'rea-windows-x64.node'))) {
     found.push('win-native');
   }
+  if (fs.existsSync(path.join(LOCAL_REA_TOOLS_DIR, 'umodel', 'umodel_64.exe')) || fs.existsSync(path.join(LOCAL_REA_TOOLS_DIR, 'umodel', 'umodel.exe'))) {
+    found.push('umodel');
+  }
   const checkCmd = process.platform === 'win32' ? 'where.exe' : 'which';
   const candidates = ['radare2', 'r2', 'rizin', 'cutter', 'objdump', 'strings', 'python'];
-  for (const tool of candidates) {
-    try {
-      execFileSync(checkCmd, [tool], { stdio: 'ignore', timeout: 2000, windowsHide: true });
-      found.push(tool);
-    } catch {}
+  const probeResults = await Promise.all(
+    candidates.map(async (tool) => {
+      try {
+        await execFileAsync(checkCmd, [tool], { timeout: 2000, windowsHide: true });
+        return tool;
+      } catch {
+        return null;
+      }
+    })
+  );
+  for (const hit of probeResults) {
+    if (hit) found.push(hit);
   }
-  return found;
+  reToolsCache = { data: found, ts: Date.now() };
+  return [...found];
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -82,36 +101,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'GET' && action === 'status') {
     // --version --json evita carregar o bundle CLI de 3.3 MB (~0.5s em vez de ~4s+)
     const { bin, args, source } = resolveReaInvocation(['--version', '--json']);
-    const detectedTools = detectLocalReTools();
-    await new Promise<void>((resolve) => {
-      execFile(bin, args, { timeout: 20000, windowsHide: true }, (err, stdout) => {
-        if (err) {
-          res.status(200).json({
-            available: false,
-            source,
-            version: null,
-            providers: detectedTools,
-            error: err.message
-          });
-        } else {
-          let parsedVer = stdout.trim();
-          try {
-            const j = JSON.parse(parsedVer);
-            if (j?.version) parsedVer = String(j.version);
-          } catch {}
-          res.status(200).json({
-            available: true,
-            source,
-            repository: 'https://github.com/gmichelucci/rea',
-            version: parsedVer,
-            engine: 'REA (Reverse Engineer Anything — gmichelucci/rea)',
-            providers: detectedTools
-          });
-        }
-        resolve();
+    const forceRefresh = req.query.forceRefresh === '1' || req.query.forceRefresh === 'true';
+    const [detectedTools, verResult] = await Promise.all([
+      detectLocalReTools(forceRefresh),
+      execFileAsync(bin, args, { timeout: 20000, windowsHide: true })
+        .then(({ stdout }) => ({ ok: true as const, stdout }))
+        .catch((err: any) => ({ ok: false as const, error: err?.message || String(err) }))
+    ]);
+    if (!verResult.ok) {
+      return res.status(200).json({
+        available: false,
+        source,
+        version: null,
+        providers: detectedTools,
+        error: 'error' in verResult ? verResult.error : ''
       });
+    }
+    let parsedVer = verResult.stdout.trim();
+    try {
+      const j = JSON.parse(parsedVer);
+      if (j?.version) parsedVer = String(j.version);
+    } catch {}
+    return res.status(200).json({
+      available: true,
+      source,
+      repository: 'https://github.com/gmichelucci/rea',
+      version: parsedVer,
+      engine: 'REA (Reverse Engineer Anything — gmichelucci/rea)',
+      providers: detectedTools
     });
-    return;
   }
 
   // 2. EXECUTAR COMANDO REA REAL (SEM SHELL INJECTION + ESCOPADO NO PROJETO ATIVO / V0ID_ROOT)
@@ -193,6 +211,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ? await runStep(process.execPath, [npmCliJs, 'run', 'compile'], 180000)
       : await runStep('npm', ['run', 'compile'], 180000);
 
+    reToolsCache = null;
+
     try {
       const { disconnectMcpServer } = await getMcpClientModule();
       disconnectMcpServer('rea-reverse-mcp');
@@ -216,6 +236,37 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         syncVer ? `=== versão ativa ===\nrea ${syncVer} (servidor MCP reiniciado sob demanda)` : ''
       ].filter(Boolean).join('\n\n')
     });
+  }
+
+  // 4. LISTAR / EXTRAIR ASSETS UNREAL (.pak / .uasset -> .gltf + .png via UModel 64-bit integrado)
+  if (req.method === 'POST' && (action === 'unreal_list' || action === 'unreal_extract')) {
+    try {
+      const { inspectUnrealPaks, extractUnrealAssets } = await getMcpClientModule();
+      const body = req.body || {};
+      const projDir = body.projectId ? ((await resolveProjectDir(String(body.projectId))) || V0ID_ROOT) : undefined;
+      if (action === 'unreal_list') {
+        const result = inspectUnrealPaks(body.targetPath, {
+          query: body.query,
+          category: body.category,
+          limit: body.limit
+        });
+        return res.status(200).json({ success: true, ...result });
+      }
+      const result = await extractUnrealAssets({
+        targetPath: body.targetPath,
+        assetPaths: body.assetPaths,
+        gameTag: body.gameTag,
+        format: body.format,
+        textureFormat: body.textureFormat,
+        outDir: body.outDir,
+        includeAnims: body.includeAnims === true,
+        aesKey: body.aesKey,
+        projectRoot: projDir
+      });
+      return res.status(200).json({ ...result });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, error: err.message });
+    }
   }
 
   return res.status(400).json({ error: 'Ação REA não suportada.' });

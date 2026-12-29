@@ -10,12 +10,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   analyzeCommand,
   redactSecrets,
-  scanUntrustedContent
+  scanUntrustedContent,
+  validateOutboundUrl
 } from '../../01_core_security/security-guard/guard.js';
+import {
+  getUmodelStatus,
+  inspectUnrealPaks,
+  extractUnrealAssets,
+  UNREAL_ASSET_TOOL_DEFINITION,
+  handleUnrealAssetTool
+} from './unreal_extractor.js';
+
+export { getUmodelStatus, inspectUnrealPaks, extractUnrealAssets };
 
 const __mcpDir = path.dirname(fileURLToPath(import.meta.url));
 const V0ID_ROOT_DIR = path.resolve(__mcpDir, '..', '..');
@@ -33,13 +43,6 @@ const clients = (globalThis.__v0idMcpClients ??= new Map());
 const FORBIDDEN_MCP_BINS = new Set([
   'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe',
   'bash', 'sh', 'zsh', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32'
-]);
-
-const BLOCKED_META_HOSTS = new Set([
-  '169.254.169.254',
-  'metadata.google.internal',
-  'metadata.goog',
-  '100.100.100.200'
 ]);
 
 export const MCP_PRESETS = [
@@ -126,7 +129,7 @@ export function resolveSpawnCommand(command, args = []) {
   return { bin: cleanCmd, args: safeArgs };
 }
 
-export function validateMcpConfig(cfg) {
+export async function validateMcpConfig(cfg) {
   if (!cfg || typeof cfg !== 'object') {
     return { ok: false, reason: 'Configuração MCP ausente.' };
   }
@@ -142,11 +145,19 @@ export function validateMcpConfig(cfg) {
     } catch {
       return { ok: false, reason: `URL MCP inválida: ${rawUrl}` };
     }
-    if (!['http:', 'https:'].includes(parsed.protocol)) {
-      return { ok: false, reason: `Protocolo bloqueado (${parsed.protocol}). Use http:// ou https://.` };
+    const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    const rawHostMatch = rawUrl.match(/^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]+\]|[^:/?#]+)/i);
+    const rawHost = (rawHostMatch?.[1] || '').replace(/^\[|\]$/g, '').toLowerCase();
+    const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    const isLiteralLoopback = rawHost === 'localhost' || rawHost === '127.0.0.1' || rawHost === '::1';
+    const v0idPort = String(process.env.PORT || '3000');
+    const targetPort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+    if (isLoopback && targetPort === v0idPort) {
+      return { ok: false, reason: `Acesso SSRF à porta interna do V0id OS (${host}:${targetPort}) bloqueado.` };
     }
-    if (BLOCKED_META_HOSTS.has(parsed.hostname.toLowerCase())) {
-      return { ok: false, reason: `Host de metadados cloud bloqueado por SSRF Guard: ${parsed.hostname}` };
+    const ssrf = await validateOutboundUrl(parsed.toString(), { allowLocalhost: isLiteralLoopback });
+    if (!ssrf.allowed) {
+      return { ok: false, reason: `URL MCP bloqueada pelo SSRF Guard: ${ssrf.reason}` };
     }
     return { ok: true, transport: 'http', url: parsed.toString(), headers: cfg.headers || {} };
   }
@@ -228,8 +239,8 @@ function sanitizeToolIdPart(raw) {
     .slice(0, 28) || 'mcp';
 }
 
-// Campos de endereço/offset/metadados repetitivos (ex: REA) que só gastam contexto do LLM
-const MCP_NOISE_KEYS = /^(rva|va|\w+_rva|thunk_hex|hint|offset|file_offset|bytes|locations?|structure_location|time_date_stamp|forwarder_chain|evidence_links|limitations|raw_result|identity|namespace_id|view_digest|parent_digest|callback_array_locations)$/;
+// Campos de metadados internos repetitivos (preserva rva, va, offset, file_offset, bytes, locations, limitations e evidence_links exigidos pelo REA)
+const MCP_NOISE_KEYS = /^(\w+_rva|thunk_hex|hint|structure_location|time_date_stamp|forwarder_chain|raw_result|identity|namespace_id|view_digest|parent_digest|callback_array_locations)$/;
 
 export function compactMcpJson(value) {
   if (Array.isArray(value)) return value.map(compactMcpJson);
@@ -468,14 +479,23 @@ class StdioMcpConnection {
     return { ...formatted, raw: result, durationMs: Date.now() - started };
   }
 
-  disconnect(resetStatus = true) {
+  disconnect(resetStatus = true, killTree = false) {
     for (const [, p] of this.pending) {
       clearTimeout(p.timer);
       p.reject(new Error('Servidor MCP desconectado.'));
     }
     this.pending.clear();
     if (this.proc) {
-      try { this.proc.kill(); } catch {}
+      const pid = this.proc.pid;
+      if (killTree && process.platform === 'win32' && pid) {
+        try {
+          execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        } catch {
+          try { this.proc.kill(); } catch {}
+        }
+      } else {
+        try { this.proc.kill(); } catch {}
+      }
       this.proc = null;
     }
     this.buffer = Buffer.alloc(0);
@@ -629,7 +649,7 @@ class HttpMcpConnection {
 
 export async function connectMcpServer(plugin, cwdFallback = process.cwd()) {
   const cfg = parsePluginMcpConfig(plugin);
-  const valid = validateMcpConfig(cfg);
+  const valid = await validateMcpConfig(cfg);
   if (!valid.ok) {
     throw new Error(valid.reason);
   }
@@ -652,6 +672,44 @@ export function disconnectMcpServer(pluginId) {
   clients.delete(pluginId);
   return { disconnected: true, pluginId };
 }
+
+export function disconnectAllMcpServers({ killTree = false } = {}) {
+  let count = 0;
+  for (const [, conn] of clients.entries()) {
+    try { conn.disconnect(true, killTree); } catch {}
+    count++;
+  }
+  clients.clear();
+  return { disconnectedCount: count };
+}
+
+function registerMcpLifecycleHooks() {
+  if (globalThis.__v0idMcpLifecycleRegistered) return;
+  globalThis.__v0idMcpLifecycleRegistered = true;
+
+  const onSignal = (sig) => {
+    try { disconnectAllMcpServers({ killTree: true }); } catch {}
+    setImmediate(() => {
+      if (process.listeners(sig).every(fn => fn.__v0idShutdown)) {
+        process.exit(sig === 'SIGINT' ? 130 : 143);
+      }
+    });
+  };
+  const onBeforeExit = () => {
+    try { disconnectAllMcpServers({ killTree: true }); } catch {}
+  };
+
+  const sigintHandler = () => onSignal('SIGINT');
+  const sigtermHandler = () => onSignal('SIGTERM');
+  sigintHandler.__v0idShutdown = true;
+  sigtermHandler.__v0idShutdown = true;
+
+  process.once('SIGINT', sigintHandler);
+  process.once('SIGTERM', sigtermHandler);
+  process.once('beforeExit', onBeforeExit);
+}
+
+registerMcpLifecycleHooks();
 
 export function getMcpStatuses() {
   const out = {};
@@ -787,6 +845,10 @@ export function getActiveMcpToolRuntime(nexus) {
         const res = await conn.callTool(target, argsObj);
         return res.isError ? `[MCP ERRO] ${res.text}` : res.text;
       };
+      if (pluginId === 'rea-reverse-mcp' && getUmodelStatus().available) {
+        toolDefinitions.push(UNREAL_ASSET_TOOL_DEFINITION);
+        toolHandlers.unreal_asset_extractor = handleUnrealAssetTool;
+      }
       continue;
     }
 
@@ -830,7 +892,7 @@ export function getActiveMcpToolRuntime(nexus) {
 // REA INTRINSIC SPECIALIST RUNTIME (Intent + Auto-Connect + Official Playbook)
 // =========================================================================
 
-const REA_INTENT_RE = /(?:^\/rea\b|\b(?:rea|ghidra|jadx|il2cpp|decompil\w*|descompil\w*|disassembl\w*|engenharia\s+reversa|reverse\s+engineer\w*|xrefs?|pe\s+imports?|global-metadata\.dat|bytecode|opcode|pseudoc[oó]digo|asar|nativeaot|mach-o|elf\s+notes)\b|\.(?:exe|dll|apk|aab|asar|wasm|pck|pyc|beam|elf|so|dylib|ipa|msix|appx|saz|har|pcap|gguf|safetensors|ips|ko)\b)/i;
+const REA_INTENT_RE = /(?:^\/rea\b|\b(?:rea|ghidra|jadx|umodel|ue\s*viewer|il2cpp|decompil\w*|descompil\w*|disassembl\w*|engenharia\s+reversa|reverse\s+engineer\w*|xrefs?|pe\s+imports?|global-metadata\.dat|bytecode|opcode|pseudoc[oó]digo|asar|nativeaot|mach-o|elf\s+notes|extrair\s+(?:os\s+)?(?:assets?|modelos?\s*3d|personagens?|estruturas?|texturas?))\b|\.(?:exe|dll|apk|aab|asar|wasm|pck|pak|uasset|utoc|ucas|pyc|beam|elf|so|dylib|ipa|msix|appx|saz|har|pcap|gguf|safetensors|ips|ko)\b)/i;
 
 export function hasReaIntent(text = '') {
   return REA_INTENT_RE.test(String(text || ''));
@@ -887,6 +949,7 @@ NÃO rode \`rea doctor\` nem diagnóstico genérico antes de investigar — vá 
 - .NET / C# managed (Unity Mono / Godot C#): \`inspect_managed_artifact\` e \`inspect_managed_members\`.
 - Unity IL2CPP (\`global-metadata.dat\`): \`inspect_il2cpp_metadata\` (aceita \`binary_path\` opcional).
 - Godot \`.pck\` / ZIP / arquivos empacotados: \`inspect_artifact\` (e \`extract_artifact\` se pedido).
+- Unreal Engine \`.pak\` / \`.uasset\` (modelos 3D, personagens, estruturas, armas e texturas): use \`unreal_asset_extractor\` (UModel 64-bit portátil já integrado): primeiro \`action: "list"\` com \`targetPath\` (aceita pasta do jogo, pasta Paks, \`.pak\` ou atalho Steam \`.url\`), \`category\` (\`characters\`/\`structures\`/\`weapons\`/\`textures\`) e \`query\`; depois \`action: "extract"\` com \`assetPaths\` (até 25 por lote) para exportar \`.gltf\` + \`.png\` direto na pasta \`assets/extracted/\` do workspace (pronto para abrir no Blender/Godot).
 - Go / Rust / Python \`.pyc\` / WASM / GGUF / HAR-SAZ: \`inspect_go_binary\`, \`inspect_rust_binary\`, \`inspect_python_pyc\`, \`inspect_wasm_artifact\`, \`inspect_model_artifact\`, \`inspect_web_network_capture\`.
 
 2. DISCIPLINA DE EVIDÊNCIA & ECONOMIA DE CONTEXTO:

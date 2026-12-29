@@ -12,8 +12,18 @@ import {
   getAgentModule,
   getFlowBridgeModule,
   getMcpClientModule,
-  getGameRuntimeModule
+  getGameRuntimeModule,
+  getReflectionModule,
+  safeResolve
 } from '../../lib/v0idServer';
+
+export const config = {
+  api: {
+    bodyParser: {
+      sizeLimit: '25mb'
+    }
+  }
+};
 
 const pendingApprovals: Map<string, (approved: boolean) => void> =
   ((globalThis as any).__v0idPendingApprovals ??= new Map());
@@ -84,22 +94,38 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
-  // 4. POST (action=gold): Marca última resposta da sessão como [APPROVED_GOLD] no SQLite + registra no SOUL.md
+  // 4. POST (action=gold): Marca última resposta da sessão como [APPROVED_GOLD] + Reflection Loop -> memory_notes (FTS5) + SOUL.md
   if (req.method === 'POST' && req.query.action === 'gold') {
     try {
       const { project = 'global', session_id = null } = req.body || {};
-      const marked = nexus.markLastMessageGold(String(project).toLowerCase(), session_id || null);
+      const normProj = String(project).toLowerCase();
+      const marked = nexus.markLastMessageGold(normProj, session_id || null);
+      let memoryNote = null;
       if (marked && marked.text) {
         try {
-          const snippet = String(marked.text).replace(/\s+/g, ' ').slice(0, 220);
-          const entry = `\n- **[APPROVED_GOLD | ${new Date().toISOString().slice(0, 10)} | ${marked.project_id}]**: ${snippet}${marked.text.length > 220 ? '...' : ''}\n`;
-          const cur = fs.existsSync(SOUL_PATH) ? fs.readFileSync(SOUL_PATH, 'utf8') : '# SOUL.md — Padrões Aprovados do V0id OS\n';
-          if (!cur.includes(snippet.slice(0, 80))) {
-            fs.writeFileSync(SOUL_PATH, cur.trimEnd() + '\n' + entry, 'utf8');
+          const { reflectOnGold } = await getReflectionModule();
+          const { Gatekeeper } = await getRouterModule();
+          const sessHist = nexus.getChatMessages(normProj, marked.session_id || session_id || null, 20);
+          const idx = sessHist.findIndex((m: any) => m.id === marked.id);
+          let prevUserPrompt = '';
+          for (let i = (idx > 0 ? idx - 1 : sessHist.length - 1); i >= 0; i--) {
+            if (/^voc[eê]$|^user$/i.test(String(sessHist[i]?.sender || ''))) {
+              prevUserPrompt = String(sessHist[i].text || '');
+              break;
+            }
           }
+          const reflected = await reflectOnGold({
+            nexus,
+            markedMessage: marked,
+            userPrompt: prevUserPrompt,
+            projectId: normProj,
+            soulPath: SOUL_PATH,
+            gatekeeper: new Gatekeeper({ timeoutMs: 5000 })
+          });
+          memoryNote = reflected?.note || null;
         } catch {}
       }
-      return res.status(200).json({ success: true, marked });
+      return res.status(200).json({ success: true, marked, memoryNote });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -119,7 +145,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' });
 
-  const { message: rawMessage, project, toggles: reqToggles, session_id, attachments, chatMode, localModel, localBaseUrl, stream } = req.body || {};
+  const { message: rawMessage, displayText, skipPersistUser, project, toggles: reqToggles, session_id, attachments, chatMode, localModel, localBaseUrl, stream } = req.body || {};
   const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
   const trimmedMsg = typeof rawMessage === 'string' ? rawMessage.trim() : '';
 
@@ -202,10 +228,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Carrega histórico recente antecipadamente para detectar continuidade de sessões REA / Godot / Blender
     const previousHistory = nexus.getChatMessages(activeProj, activeSession, 40);
-    const recentTools = previousHistory.slice(-6).flatMap((h: any) =>
-      Array.isArray(h?.toolResults) ? h.toolResults.map((tr: any) => String(tr?.tool || '')) : []
-    );
-    const hadRecentReaTool = recentTools.some((t: string) => t.startsWith('mcp__rea_reverse_mcp__'));
+    const recentTools = previousHistory.slice(-6).flatMap((h: any) => {
+      const trs = h?.tool_results ?? h?.toolResults;
+      return Array.isArray(trs) ? trs.map((tr: any) => String(tr?.tool || '')) : [];
+    });
+    const hadRecentReaTool = recentTools.some((t: string) => t.startsWith('mcp__rea_reverse_mcp__') || t === 'unreal_asset_extractor');
     const hadRecentGameTool = recentTools.some((t: string) => t === 'godot_studio' || t === 'blender_studio');
     const hasReaTargetIntent = hasReaIntent(message) || hadRecentReaTool;
     const gameEngineDir = projectRoot ? resolveGameEngineDir(projectRoot) : '';
@@ -254,7 +281,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 ${repoSection}
 
 CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
-- Você tem acesso real ao disco rígido, terminal PowerShell (Windows), browser headless, web_search, fetch_web, graphify, generate_image, generate_video, engenharia reversa embutida via REA 6.8.0 (230 tools MCP + Ghidra 12.1.4 + JDK 21 + JADX 0.7.1) e desenvolvimento de jogos/3D nativo via Godot 4.3 + Blender 4.x (\`godot_studio\` e \`blender_studio\`).
+- Você tem acesso real ao disco rígido, terminal PowerShell (Windows), browser headless, web_search, fetch_web, graphify, generate_image, generate_video, engenharia reversa embutida via REA 6.8.0 (230 tools MCP + Ghidra 12.1.4 + JDK 21 + JADX 0.7.1 + extrator Unreal UModel 64-bit \`unreal_asset_extractor\` para \`.pak\`/\`.uasset\` → \`.gltf\`/\`.png\`) e desenvolvimento de jogos/3D nativo via Godot 4.3 + Blender 4.x (\`godot_studio\` e \`blender_studio\`).
 - Se o usuário pedir para ler, criar, corrigir, testar ou investigar algo no projeto, use suas ferramentas reais autonomamente até concluir e verificar.
 - Ao apresentar resultados de ferramentas de mídia ou comandos, relate APENAS fatos reais retornados pelas ferramentas.
 - Responda em português natural, claro e bem formatado em Markdown.`;
@@ -262,6 +289,17 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
     if (soulExcerpt) {
       systemPrompt += `\n\n=== MEMÓRIA & PREFERÊNCIAS DO USUÁRIO (SOUL.md) ===\n${soulExcerpt}`;
     }
+
+    // Injeta os 3-5 trechos mais relevantes da memória de longo prazo (SQLite FTS5) conforme o prompt
+    try {
+      const relevantMemories = nexus.searchMemoryNotes(message, { projectId: activeProj, limit: 5 });
+      if (Array.isArray(relevantMemories) && relevantMemories.length > 0) {
+        const memLines = relevantMemories.map((m: any) =>
+          `- [${String(m.kind || 'note').toUpperCase()} | ${m.project_id}] **${m.title}**: ${String(m.content || '').slice(0, 420)}`
+        );
+        systemPrompt += `\n\n=== MEMÓRIA DE LONGO PRAZO RELEVANTE (Nexus FTS5) ===\n${memLines.join('\n')}`;
+      }
+    } catch {}
 
     const hasUncensoredIntent = toggles?.uncensoredMode === true ||
       /\b(sem censura|uncensored|\+18|nudez|sensual|er[oó]tic|dolphin)\b/i.test(message);
@@ -399,9 +437,19 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
                 (n.norm_label && n.norm_label === cleanSym.toLowerCase())
               );
               if (node && node.source_file) {
-                const srcPath = path.resolve(projectRoot, node.source_file);
-                if (fs.existsSync(srcPath)) {
-                  const content = fs.readFileSync(srcPath, 'utf8');
+                const srcPath = safeResolve(projectRoot, String(node.source_file));
+                if (!srcPath) {
+                  nexus.logSecurityEvent({ projectId: activeProj, severity: 'critical', category: 'PATH_TRAVERSAL_BLOCK', detail: `#${cleanSym} source_file fora do projeto: ${node.source_file}`, actionTaken: 'blocked' });
+                  continue;
+                }
+                if (fs.existsSync(srcPath) && !fs.statSync(srcPath).isDirectory()) {
+                  const fAccess = checkFileAccess(srcPath, 'read');
+                  if (!fAccess.allowed) {
+                    nexus.logSecurityEvent({ projectId: activeProj, severity: 'critical', category: 'SENSITIVE_FILE_BLOCK', detail: `#${cleanSym}: ${fAccess.reason}`, actionTaken: 'blocked' });
+                    continue;
+                  }
+                  const rawContent = fs.readFileSync(srcPath, 'utf8');
+                  const content = fAccess.redactEnv ? redactSecrets(rawContent) : rawContent;
                   toolResultsFromAttachments.push({
                     tool: 'graphify',
                     args: { symbol: node.label, file: node.source_file, location: node.source_location },
@@ -418,16 +466,19 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
     }
 
     // Histórico já carregado acima (ORDER BY id DESC -> ASC)
-    try {
-      nexus.saveChatMessage({
-        projectId: activeProj,
-        sessionId: activeSession,
-        sender: 'Você',
-        text: message,
-        toolResults: toolResultsFromAttachments
-      });
-    } catch (e: any) {
-      console.warn('Erro ao persistir mensagem do usuário:', e.message);
+    if (!skipPersistUser) {
+      const persistedUserText = (typeof displayText === 'string' && displayText.trim()) ? displayText.trim() : message;
+      try {
+        nexus.saveChatMessage({
+          projectId: activeProj,
+          sessionId: activeSession,
+          sender: 'Você',
+          text: persistedUserText,
+          toolResults: toolResultsFromAttachments
+        });
+      } catch (e: any) {
+        console.warn('Erro ao persistir mensagem do usuário:', e.message);
+      }
     }
 
     // Slash Commands: /agy, /agy-cloud, /remote (Antigravity CLI local & Remote Agents na nuvem)
@@ -488,7 +539,7 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
       return sendFinalResponse({ success: true, text: repoReply, provider: 'V0id Workspace', tier: 'Workspace', toolResults: [] });
     }
 
-    // Slash Command: /git (sem shell injection e bloqueado em global)
+    // Slash Command: /git (validado pelo Command Firewall antes de execFileSync)
     if (message.startsWith('/git')) {
       if (!projectRoot) {
         const noRepo = '⚠️ Comando `/git` exige um projeto com pasta vinculada. Selecione um repositório na barra lateral.';
@@ -497,13 +548,70 @@ CONSCIÊNCIA DE SISTEMA & FERRAMENTAS REAIS:
       ensureGitInPath();
       const rawArgs = message.replace(/^\/git\s*/i, '').trim() || 'status --short';
       const argsList = splitSimpleArgs(rawArgs);
+      const rawVerdict = analyzeCommand(`git ${rawArgs}`, { selfPid: process.pid, parentPid: process.ppid });
+      const parsedVerdict = analyzeCommand(`git ${argsList.join(' ')}`, { selfPid: process.pid, parentPid: process.ppid });
+      const verdict = rawVerdict.verdict === 'block'
+        ? rawVerdict
+        : parsedVerdict.verdict === 'block'
+          ? parsedVerdict
+          : rawVerdict.verdict === 'approve'
+            ? rawVerdict
+            : parsedVerdict;
+
+      if (verdict.verdict === 'block') {
+        nexus.logSecurityEvent({
+          projectId: activeProj,
+          severity: 'critical',
+          category: verdict.ruleId || 'GIT_COMMAND_FIREWALL',
+          detail: `/git bloqueado [${verdict.ruleId}]: ${verdict.reason} (git ${rawArgs})`,
+          actionTaken: 'blocked'
+        });
+        const blockedReply = `⛔ **Comando \`/git\` bloqueado pelo Security Firewall [${verdict.ruleId}]**: ${verdict.reason}`;
+        return sendFinalResponse({ success: true, text: blockedReply, provider: 'V0id Git', tier: 'System', toolResults: [] });
+      }
+
+      if (verdict.verdict === 'approve') {
+        const riskyReason = verdict.reason || 'Comando Git com efeito colateral';
+        if (!isStreaming) {
+          nexus.logSecurityEvent({ projectId: activeProj, severity: 'warn', category: 'GIT_APPROVAL_BLOCKED', detail: `${riskyReason}: git ${rawArgs}`, actionTaken: 'blocked_non_stream' });
+          const denyReply = `⚠️ **Aprovação necessária [${verdict.ruleId}]**: ${riskyReason} (\`git ${rawArgs}\`). Execute no chat interativo para confirmar.`;
+          return sendFinalResponse({ success: true, text: denyReply, provider: 'V0id Git', tier: 'System', toolResults: [] });
+        }
+        const approvalId = `apr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        currentApprovalId = approvalId;
+        emitEvent('approval_required', { approvalId, tool: 'git', command: `git ${rawArgs}`, reason: riskyReason });
+        const approved = await new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => {
+            pendingApprovals.delete(approvalId);
+            resolve(false);
+          }, 300000);
+          pendingApprovals.set(approvalId, (ok: boolean) => {
+            clearTimeout(timer);
+            resolve(ok);
+          });
+        });
+        currentApprovalId = null;
+        nexus.logSecurityEvent({
+          projectId: activeProj,
+          severity: approved ? 'info' : 'warn',
+          category: 'GIT_APPROVAL_GATE',
+          detail: `${riskyReason}: git ${rawArgs}`,
+          actionTaken: approved ? 'approved' : 'denied'
+        });
+        if (!approved) {
+          const deniedReply = `🚫 Comando \`git ${rawArgs}\` recusado pelo usuário (${riskyReason}).`;
+          return sendFinalResponse({ success: true, text: deniedReply, provider: 'V0id Git', tier: 'System', toolResults: [] });
+        }
+      }
+
       let gitOutput = '';
       try {
         gitOutput = execFileSync('git', argsList, { cwd: projectRoot, encoding: 'utf8', timeout: 15000, windowsHide: true });
       } catch (err: any) {
         gitOutput = [err.stdout, err.stderr, err.message].filter(Boolean).join('\n');
       }
-      const gitReply = `🌿 **[GIT — ${projectName}]** (\`git ${rawArgs}\`)\n\n\`\`\`bash\n${gitOutput.trim() || 'Comando executado sem saída.'}\n\`\`\``;
+      const safeOut = redactSecrets(gitOutput).trim();
+      const gitReply = `🌿 **[GIT — ${projectName}]** (\`git ${rawArgs}\`)\n\n\`\`\`bash\n${safeOut || 'Comando executado sem saída.'}\n\`\`\``;
       try {
         nexus.saveChatMessage({ projectId: activeProj, sessionId: activeSession, sender: 'V0id Git Core', text: gitReply, provider: 'V0id Git', tier: 'System' });
       } catch {}
@@ -619,7 +727,10 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
       return `${fullUserPrompt}\n\n=== PASSOS JÁ EXECUTADOS NESTA TAREFA (resultados reais do sistema) ===\n${steps}\n\nINSTRUÇÃO:\n${instruction}`;
     };
 
-    const routeOpts = (withTools: boolean) => ({
+    let streamedAny = false;
+    let compiledSuperPrompt: string | null = null;
+
+    const routeOpts = (withTools: boolean, allowImprover = false) => ({
       forceComplex: toggles?.forceComplex === true,
       tools: withTools ? allowedToolDefs : [],
       systemPrompt,
@@ -627,18 +738,27 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
       images: [...extractedImages, ...viewedImages],
       uncensored: toggles?.uncensoredMode === true || hasUncensoredIntent,
       forceAgy: chatMode === 'local_ai' ? false : toggles?.forceAgy === true,
-      promptImprover: chatMode === 'local_ai' ? false : toggles?.promptImprover !== false,
+      promptImprover: allowImprover && chatMode !== 'local_ai' && toggles?.promptImprover !== false,
       cavemanMode: toggles?.cavemanMode === true,
       ponytail: toggles?.ponytail !== false,
       chatMode: chatMode === 'local_ai' ? 'local_ai' : 'local',
       localModel,
-      localBaseUrl
+      localBaseUrl,
+      ...(isStreaming
+        ? {
+            onChunk: (chunk: string) => {
+              if (!chunk || isAborted) return;
+              streamedAny = true;
+              emitEvent('delta', { chunk });
+            }
+          }
+        : {})
     });
 
     for (let turn = 0; turn < MAX_TURNS && !isAborted; turn++) {
       let response: any;
       try {
-        response = await router.route(currentPrompt, routeOpts(true));
+        response = await router.route(currentPrompt, routeOpts(true, turn === 0));
       } catch (routeErr: any) {
         if (allToolResults.length > 0) {
           const summaryLines = allToolResults.slice(-6).map((t: any) => {
@@ -649,6 +769,10 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
           break;
         }
         throw routeErr;
+      }
+
+      if (turn === 0 && response.promptImproved && response.improvedSuperPrompt) {
+        compiledSuperPrompt = String(response.improvedSuperPrompt);
       }
 
       chosenProvider = response.providerUsed || chosenProvider;
@@ -824,7 +948,9 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
     if (isAborted && !text) text = 'Operação interrompida pelo usuário.';
 
     if (isStreaming) {
-      emitEvent('delta', { chunk: text });
+      if (!streamedAny) {
+        emitEvent('delta', { chunk: text });
+      }
       emitEvent('done', {
         success: true,
         text,
@@ -832,7 +958,8 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
         tier: chosenTier,
         model: chosenModel,
         specialists: activeSpecialists,
-        toolResults: allToolResults
+        toolResults: allToolResults,
+        ...(compiledSuperPrompt ? { superPrompt: compiledSuperPrompt } : {})
       });
       return res.end();
     }
@@ -844,7 +971,8 @@ Você está em modo SOMENTE LEITURA (ferramentas de escrita desabilitadas). Insp
       tier: chosenTier,
       model: chosenModel,
       specialists: activeSpecialists,
-      toolResults: allToolResults
+      toolResults: allToolResults,
+      ...(compiledSuperPrompt ? { superPrompt: compiledSuperPrompt } : {})
     });
   } catch (err: any) {
     console.error('CHAT API ERROR:', err.stack || err);
