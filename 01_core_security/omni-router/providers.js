@@ -2,10 +2,33 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
+import https from 'node:https';
+import { Readable } from 'node:stream';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
+
+// timeoutMs === 0 = sem limite. Usa node:http porque o fetch (undici) corta em 300s (headersTimeout/bodyTimeout).
+function postJson(url, headers, body, timeoutMs) {
+  if (timeoutMs > 0) {
+    return fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(timeoutMs) });
+  }
+  return new Promise((resolve, reject) => {
+    const lib = url.startsWith('https:') ? https : http;
+    const req = lib.request(url, { method: 'POST', headers: { ...headers, 'Content-Length': Buffer.byteLength(body) } }, (res) => {
+      const resHeaders = new Headers();
+      for (const [k, v] of Object.entries(res.headers)) {
+        if (v != null) resHeaders.set(k, Array.isArray(v) ? v.join(', ') : String(v));
+      }
+      resolve(new Response(Readable.toWeb(res), { status: res.statusCode || 500, headers: resHeaders }));
+    });
+    req.setTimeout(0);
+    req.on('error', reject);
+    req.end(body);
+  });
+}
 
 export class RateLimitError extends Error {
   constructor(provider, message, retryAfterSec = 65) {
@@ -460,6 +483,10 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
     // 1500 truncava write_file de arquivos médios (JSON da tool call cortado). repetition_penalty removido: Groq/Cerebras rejeitam.
     max_tokens: 8000
   };
+  // Modelos locais pequenos (Qwen3 8B) entram em loop de repetição com temp baixa; valores recomendados pela Qwen p/ modo sem thinking
+  if (options.localSampling) {
+    Object.assign(payload, { temperature: 0.7, top_p: 0.8, top_k: 20, presence_penalty: 1.5, repeat_penalty: 1.1, max_tokens: 4096 });
+  }
 
   const isStreaming = typeof options.onChunk === 'function' && (!options.tools || options.tools.length === 0);
   if (isStreaming) {
@@ -480,7 +507,7 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
     }
   }
 
-  const timeoutMs = options.timeoutMs || ((options.tools?.length || String(userPrompt || '').length > 8000) ? 55000 : 28000);
+  const timeoutMs = options.timeoutMs === 0 ? 0 : (options.timeoutMs || ((options.tools?.length || String(userPrompt || '').length > 8000) ? 55000 : 28000));
   const reqHeaders = {
     'Content-Type': 'application/json',
     'HTTP-Referer': 'https://v0id-os.local',
@@ -488,12 +515,7 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
   };
   if (apiKey) reqHeaders['Authorization'] = `Bearer ${apiKey}`;
 
-  let res = await fetch(url, {
-    method: 'POST',
-    headers: reqHeaders,
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(timeoutMs)
-  });
+  let res = await postJson(url, reqHeaders, JSON.stringify(payload), timeoutMs);
 
   if (res.status === 429 || res.status === 503) {
     const retryAfter = parseInt(res.headers.get('retry-after') || '65', 10);
@@ -554,12 +576,7 @@ export async function callOpenAICompatible(providerName, baseUrl, apiKey, model,
     } else {
       payload.messages.unshift({ role: 'system', content: toolInstructions });
     }
-    res = await fetch(url, {
-      method: 'POST',
-      headers: reqHeaders,
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(timeoutMs)
-    });
+    res = await postJson(url, reqHeaders, JSON.stringify(payload), timeoutMs);
     if (res.status === 429 || res.status === 503) {
       const retryAfter = parseInt(res.headers.get('retry-after') || '65', 10);
       throw new RateLimitError(providerName, `Rate limit exceeded (${res.status})`, isNaN(retryAfter) ? 65 : retryAfter);

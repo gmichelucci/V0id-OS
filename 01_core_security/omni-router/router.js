@@ -216,7 +216,7 @@ export class OmniRouter {
         baseUrl: envLocalUrl,
         key: process.env.LOCAL_AI_KEY || '',
         model: envLocalModel,
-        timeoutMs: 180000
+        timeoutMs: 0 // sem limite: IA local em GPU integrada gera ~2-3 tok/s
       });
     }
 
@@ -254,7 +254,8 @@ export class OmniRouter {
         ...options,
         supportsNativeTools: provider.supportsNativeTools !== false,
         supportsVision: provider.supportsVision === true,
-        timeoutMs: provider.timeoutMs || options.timeoutMs
+        timeoutMs: provider.timeoutMs ?? options.timeoutMs,
+        localSampling: provider.tier === 'local' || provider.tier === 5
       };
       return await callOpenAICompatible(provider.name, provider.baseUrl, provider.key, provider.model, systemPrompt, prompt, mergedOptions);
     }
@@ -321,7 +322,7 @@ Responda em português natural, fluido, articulado e incrivelmente inteligente (
             key: process.env.LOCAL_AI_KEY || '',
             model: chosen.model,
             supportsVision: chosen.supportsVision === true,
-            timeoutMs: 180000
+            timeoutMs: 0 // sem limite: IA local em GPU integrada gera ~2-3 tok/s
           }];
         } else {
           const discovered = await discoverLocalModels(options.localBaseUrl);
@@ -336,7 +337,7 @@ Responda em português natural, fluido, articulado e incrivelmente inteligente (
               key: process.env.LOCAL_AI_KEY || '',
               model: first.model,
               supportsVision: first.supportsVision,
-              timeoutMs: 180000
+              timeoutMs: 0 // sem limite: IA local em GPU integrada gera ~2-3 tok/s
             }];
           } else {
             throw new Error('Nenhum modelo de IA local detectado (Ollama :11434, LM Studio :1234 ou llama.cpp :8080). Inicie o Ollama (`ollama serve` e `ollama pull qwen2.5-coder:7b`) ou ative o Local Server no LM Studio, ou configure a URL em Customizações.');

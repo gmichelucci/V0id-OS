@@ -290,6 +290,7 @@ function spawnAttempt({ serverExe, modelPath, port, ctxSize, gpuLayers, threads 
     '--ctx-size', String(ctxSize),
     '--threads', String(threads),
     '--n-gpu-layers', String(gpuLayers),
+    '--timeout', '86400', // padrão 600s cortaria respostas longas da IA local
     '--jinja'
   ];
   const proc = spawn(serverExe, args, {

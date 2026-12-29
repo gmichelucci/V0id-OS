@@ -228,6 +228,21 @@ function sanitizeToolIdPart(raw) {
     .slice(0, 28) || 'mcp';
 }
 
+// Campos de endereço/offset/metadados repetitivos (ex: REA) que só gastam contexto do LLM
+const MCP_NOISE_KEYS = /^(rva|va|\w+_rva|thunk_hex|hint|offset|file_offset|bytes|locations?|structure_location|time_date_stamp|forwarder_chain|evidence_links|limitations|raw_result|identity|namespace_id|view_digest|parent_digest|callback_array_locations)$/;
+
+export function compactMcpJson(value) {
+  if (Array.isArray(value)) return value.map(compactMcpJson);
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v === null || MCP_NOISE_KEYS.test(k)) continue;
+    out[k] = compactMcpJson(v);
+  }
+  const keys = Object.keys(out);
+  return keys.length === 1 && keys[0] === 'name' ? out.name : out;
+}
+
 function formatMcpToolOutput(result, serverName, toolName) {
   let rawText = '';
   if (result && Array.isArray(result.content)) {
@@ -242,6 +257,13 @@ function formatMcpToolOutput(result, serverName, toolName) {
   } else {
     rawText = JSON.stringify(result ?? {}, null, 2);
   }
+
+  try {
+    const trimmed = rawText.trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      rawText = JSON.stringify(compactMcpJson(JSON.parse(trimmed)));
+    }
+  } catch {}
 
   const redacted = redactSecrets(rawText);
   const inj = scanUntrustedContent(redacted, `mcp:${serverName}/${toolName}`);
